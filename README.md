@@ -4,9 +4,13 @@ English · [한국어](docs/README.ko.md) · [简体中文](docs/README.zh-CN.md
 
 See which bots are working, check their latest replies and follow handoffs without switching chats. Group cards by team and filter by status.
 
+Open the Bot Monitor tab in Orca to see how many bots are in each state.
+
+![Orca’s Bot Monitor tab showing status counts above the team org chart and activity log headings](docs/images/orca-workspace.png)
+
 ![Team activity and status with replies collapsed on every bot card](docs/images/overview.png)
 
-**Example** — Both screenshots use sample data. A release coordinator bot asks one bot to check that input persists after saving and another to check that all buttons are visible on narrow screens. Both checks are in progress. Follow the arrows to see which card received each task.
+**Example** — The team overview and assignment examples use sample data. A release coordinator bot asks one bot to check that input persists after saving and another to check that all buttons are visible on narrow screens. Both checks are in progress. Follow the arrows to see which card received each task.
 
 ![Two arrows from the release coordinator bot assign checks for input retention after saving and button visibility on narrow screens to separate bots. Both checks are in progress, with messages expanded on all three cards.](docs/images/workflow.png)
 
