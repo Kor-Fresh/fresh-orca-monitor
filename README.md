@@ -18,10 +18,10 @@ Open the Bot Monitor tab in Orca to see how many bots are in each state.
 
 Use Orca Desktop 1.4.326 or later on Windows with the local Orca CLI. If needed, enable **Settings → Plugins → Turn on plugins**.
 
-Open a specific release on [GitHub Releases](https://github.com/Kor-Fresh/fresh-orca-monitor/releases). Replace `v0.9.0` with its full tag. You can also use that release’s page URL in place of `Kor-Fresh/fresh-orca-monitor@v0.9.0`.
+Open a specific release on [GitHub Releases](https://github.com/Kor-Fresh/fresh-orca-monitor/releases). Replace `v0.10.0` with its full tag. You can also use that release’s page URL in place of `Kor-Fresh/fresh-orca-monitor@v0.10.0`.
 
 ```sh
-orca plugin install Kor-Fresh/fresh-orca-monitor@v0.9.0
+orca plugin install Kor-Fresh/fresh-orca-monitor@v0.10.0
 ```
 
 On a new `trusted-worker` installation, `approval_required` is a normal prompt before Orca writes plugin files to the installation location. The worker runs with your user privileges. Review the publisher, version, permissions and source code. Only if you trust the release, rerun the exact command the CLI just displayed with `--approve`. Never share fingerprints or approval values, or hard-code an approval value.
@@ -48,5 +48,5 @@ Review the release and its permissions. If you choose to update, copy and run th
 
 - **Access.** `agent:read` and `workspace:read` cover the current workspace and its agents. The local CLI also reads bots, agents, chat previews and up to 300 full inbox records across the local host.
 - **Visibility.** Cards show up to three distinct reply previews. Collapsing a card hides its messages but reads continue. Masking can miss sensitive text. Check the panel before sharing your screen.
-- **Storage.** The plugin saves teams, card order, leader selection and collapsed states locally. Optional assignment records contain metadata only. The plugin does not save message bodies to disk.
+- **Storage.** The plugin saves teams, card order and leader selection locally. Each workspace remembers the selected bot, open bot details, search text, filters, expanded sections and scroll positions. Optional assignment records contain metadata only. Message bodies and manual mapping drafts are excluded.
 - **Detection.** A first request to a Run may stay unlinked until a matching reply or send receipt identifies the recipient. Ambiguous sessions and short or delayed tasks can leave activity unconfirmed.

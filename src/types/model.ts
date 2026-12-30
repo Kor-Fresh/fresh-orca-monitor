@@ -20,6 +20,11 @@ export type Session = {
   since: number, assigned: boolean
 }
 export type Preferences = { collapsed?:string[], leader?: string | null, groups:string[], teams: {id:string,team:string}[] }
+export type PanelView = {
+  version:1, query:string, filter:string, folded:string[], collapsed:string[],
+  selected:string, detail:boolean, mapping:boolean, example:boolean,
+  x:number, y:number, log:number, offsets:[string,number][]
+}
 export type PreferenceChange = {id:string,collapsed:boolean} | { id:string, leader:boolean, team?:string } | {id:string, team:string, before?:string} |
   {group:string, name:string}
 export type Snapshot = {

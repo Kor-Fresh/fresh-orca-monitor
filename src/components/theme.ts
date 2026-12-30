@@ -51,9 +51,10 @@ article.working{background:light-dark(#eaf7f6,#162c40);border-color:light-dark(#
 .badge:before,.historyDetail:before{content:'';width:6px;height:6px;border-radius:50%;background:var(--tone);display:inline-block}
 code{display:block;font:11px/1.5 Consolas,monospace;color:light-dark(#425d7b,#99aecb);margin:7px 0 12px;overflow-wrap:anywhere}
 #tree{position:relative;padding:18px 30px 36px}
+#tree article.selected{outline:2px solid light-dark(#255cbb,#8ab6ff);outline-offset:2px}
 #tree>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 #tree>.leader{max-width:244px;margin:0 auto 32px;border-color:light-dark(#4877ac,#709ce4);background:light-dark(#deebff,#1b3459)}
-#tree .grid{gap:40px 14px;grid-template-columns:repeat(auto-fill,minmax(min(215px,100%),1fr));padding:30px 0 18px}
+#tree .grid{gap:40px 14px;grid-template-columns:repeat(auto-fill,minmax(min(215px,100%),1fr));padding:36px 0 18px}
 #tree>details>summary{padding:10px 0 5px;color:light-dark(#244a79,#bbd2f7)}
 #tree article{padding:12px;min-height:100px;align-self:start}
 #tree article.inflight{border-color:light-dark(#12846d,#53d9bb);background:light-dark(#e4f7f2,#122e35)}

@@ -108,6 +108,18 @@ test('SDK 작업공간 지정, 제목 제외, 실패 이벤트가 이전 실행 
   await worker.deactivate()
 })
 
+test('다른 작업공간의 화면 설정은 읽거나 쓸 수 없다',async()=>{
+  const host=mockHost({results:{'workspace.readContext':{workspaceId:'w',displayName:'w',branch:'x',terminals:[]}}})
+  const worker=await mountWorker({default:api=>monitor(api,async()=>[])},{host})
+  try {
+    for (const workspaceId of ['other','']) {
+      let denied=false
+      try { await worker.request('monitor.view',{workspaceId}) } catch { denied=true }
+      assert.equal(denied,true)
+    }
+  } finally { await worker.deactivate() }
+})
+
 test('권한 거부와 명단 오류 시 데모 대체 없이 미확인으로 표시한다',async()=>{
   const host = mockHost({capabilities:[]})
   const worker = await mountWorker({default:api=>monitor(api,async()=>{throw Error()})},{host})

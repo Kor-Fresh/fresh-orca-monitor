@@ -1,4 +1,4 @@
-import type { Snapshot, PreferenceChange, Preferences } from './types/model'
+import type { Snapshot, PreferenceChange, Preferences, PanelView } from './types/model'
 
 export type UpdateState = {
   enabled: boolean
@@ -14,6 +14,7 @@ export type UpdateState = {
 
 declare module 'orca' {
   interface PluginRequests {
+    'monitor.view': {input:{workspaceId:string,view?:PanelView},output:PanelView|null}
     'monitor.updates': { input: {action:'read'|'enable'|'disable'|'check'}, output: UpdateState }
     'monitor.configure': { input: PreferenceChange, output: Preferences }
     'monitor.snapshot': { output: Snapshot }

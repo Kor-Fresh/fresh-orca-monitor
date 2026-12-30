@@ -1,7 +1,7 @@
 import { labels, board, parseMap, leaderOf } from '../store/board'
 import { theme } from '../components/theme'
 import { chart } from '../components/routes'
-import type { Snapshot, Mapping, PreferenceChange } from '../types/model'
+import type { Snapshot, Mapping, PreferenceChange, PanelView } from '../types/model'
 
 document.documentElement.lang = 'ko'
 const style = document.createElement('style')
@@ -22,7 +22,7 @@ document.body.innerHTML = `
 <nav id="totals" aria-label="상태 필터"></nav>
 <main><section><div class="tools"><h2>팀 조직도</h2>
 <span class="badge working">진행 워커 <b id="workerCount">0</b></span>
-<input type="search" aria-label="검색" placeholder="팀 · 봇 이름 · ID 검색"><small id="count"></small>
+<input type="search" maxlength="256" aria-label="검색" placeholder="팀 · 봇 이름 · ID 검색"><small id="count"></small>
 <button id="add">＋ 팀 추가</button><button id="fold">모두 접기</button></div>
 <p id="notice" role="status"></p><div id="tree"></div><footer>실행 중인 봇은 한 번씩, 진행 워커는 전체 봇의 위임 작업별로 집계합니다. 업무 회신은 공식 메일 기준이며 미리보기 시각은 채팅의 마지막 활동입니다.</footer>
 </section><aside><h2>활동 기록</h2><div id="log"></div></aside></main>
@@ -156,6 +156,60 @@ let lastWorkspace = ''
 const openedAt = Date.now()
 const renderRoutes = chart(get('tree'))
 let dragging = ''
+let selected = ''
+let collapsed: Set<string> | undefined
+let restored = false
+let restoredAt = -Infinity
+let scrollTimer = 0
+let savedView = ''
+const detail = get('options') as HTMLDialogElement
+const mapping = get('mapping') as HTMLDetailsElement
+const example = mapping.querySelector('details')!
+
+function saveView() {
+  clearTimeout(scrollTimer)
+  scrollTimer=0
+  if (!restored || !lastWorkspace || typeof orca==='undefined') return
+  const view:PanelView = {
+    version:1, query:search.value, filter, folded:[...folded], collapsed:[...collapsed??[]],
+    selected, detail:detail.open && !get('choose').hidden, mapping:mapping.open, example:example.open,
+    x:scrollX, y:scrollY, log:get('log').scrollTop, offsets:[...offsets]
+  }
+  const key=JSON.stringify(view)
+  if (key===savedView) return
+  savedView=key
+  const workspaceId=lastWorkspace
+  void orca.plugin.request('monitor.view',{workspaceId,view}).catch(()=>{
+    if (workspaceId===lastWorkspace && savedView===key) {
+      savedView=''
+      get('notice').textContent='화면 위치를 저장하지 못했습니다.'
+    }
+  })
+}
+
+function restoreView(view:PanelView|null) {
+  collapsed=new Set(view?.collapsed??data.preferences?.collapsed)
+  if (view) {
+    get('tree').replaceChildren()
+    search.value=view.query
+    filter=view.filter
+    view.folded.forEach(t=>folded.add(t))
+    view.offsets.forEach(([id,y])=>offsets.set(id,y))
+    mapping.open=view.mapping
+    example.open=view.example
+    selected=view.selected
+  }
+  rendered=''
+  draw()
+  if (view) {
+    const bot=board(data,map,Date.now(),openedAt).find(c=>c.id===selected)
+    if (view.detail && bot) options(bot)
+    get('log').scrollTop=view.log
+    window.scrollTo(view.x,view.y)
+  }
+  restored=true
+  restoredAt=performance.now()
+}
 type Card = ReturnType<typeof board>[number]
 
 const phases = { waiting:'수신 · 회신 대기', ordered:'지시 전달', started:'작업 시작', progress:'진행 확인', replied:'회신', stopped:'중지', error:'오류' }
@@ -199,7 +253,7 @@ function card(c: Card, leader=false) {
   const values = new Set(c.modelRows.map(row=>row.value))
   const details = c.modelRows.map(row=>row.source+' · '+row.value).join('\n') || '미확인'
   const modelLabel = escapeText(details).replaceAll('"','&quot;')
-  const expanded = !data.preferences?.collapsed?.includes(c.id)
+  const expanded = !(collapsed?.has(c.id)??data.preferences?.collapsed?.includes(c.id))
   const at = c.dispatch ? new Date(c.dispatch.at).toTimeString().slice(0,8) : ''
   const label = c.dispatch?.status==='replied' ? '회신 '+at : describe(c)
   return `<article class="${c.state} ${leader?'leader':''} ${c.moving?'inflight':''}" data-bot="${c.id}">
@@ -246,6 +300,7 @@ function draw() {
   get('totals').querySelectorAll('button').forEach(b => b.onclick = () => {
     filter = b.className === filter ? 'all' : b.className
     draw()
+    saveView()
   })
   const matches = cards.filter(c => (filter === 'all' || filter === c.state) &&
     [c.team,c.name,c.id].some(s => s.toLowerCase().includes(query)))
@@ -281,6 +336,7 @@ function draw() {
     el.scrollTop=offsets.get(el.parentElement!.dataset.bot!)??0
   })
   bindLayout(tree,groups,teams,cards)
+  tree.querySelectorAll('article').forEach(el=>el.classList.toggle('selected',el.dataset.bot===selected))
   if (focused && botId) tree.querySelector<HTMLElement>('[data-bot="'+botId+'"] .'+focused.className)?.focus({preventScroll:true})
   renderRoutes(cards)
   const foldTitle = () => get('fold').textContent = groups.some(g=>g.open)?'모두 접기':'모두 펼치기'
@@ -289,6 +345,7 @@ function draw() {
     if (g.open) folded.delete(teams[i])
     else folded.add(teams[i])
     foldTitle()
+    saveView()
   })
   get('fold').onclick = () => {
     const open = !groups.some(g=>g.open)
@@ -298,6 +355,18 @@ function draw() {
 }
 
 function clearBoard() {
+  restored=false
+  savedView=selected=dragging=''
+  collapsed=undefined
+  clearTimeout(scrollTimer)
+  scrollTimer=0
+  offsets.clear()
+  detail.close()
+  settingsDialog.close()
+  mapping.open=example.open=false
+  get('tree').replaceChildren()
+  get('notice').textContent=''
+  window.scrollTo(0,0)
   map = null
   previous.clear()
   recorded.clear()
@@ -330,12 +399,13 @@ function applySnapshot(snapshot:Snapshot) {
 let reading = false
 let pending = false
 let suspended = false
+let hidden = false
 let session = 0
 let timer = 0
 let readUpdates = false
 let workspace: string | undefined
 async function refresh() {
-  if (typeof orca==='undefined' || suspended) return
+  if (typeof orca==='undefined' || suspended || hidden) return
   if (reading) {
     pending = true
     return
@@ -360,7 +430,12 @@ async function refresh() {
     if (current!==session || revision!==generation || typeof orca==='undefined' || orca.plugin!==plugin) return
     if (workspace!==undefined && snapshot.workspaceId!==workspace) return
     if (snapshot.workerSince && data.workerSince && snapshot.workerSince<data.workerSince) return
-    applySnapshot(snapshot)
+    if (snapshot.workspaceId && snapshot.bots && (!restored || lastWorkspace!==snapshot.workspaceId)) {
+      const view=await plugin.request('monitor.view',{workspaceId:snapshot.workspaceId}).catch(()=>null)
+      if (current!==session || revision!==generation || (workspace!==undefined && snapshot.workspaceId!==workspace)) return
+      applySnapshot(snapshot)
+      restoreView(view)
+    } else applySnapshot(snapshot)
   } finally {
     // 이전 패널의 응답이 복귀 후 시작한 조회를 해제하지 않도록 한다.
     if (current===session) {
@@ -388,24 +463,37 @@ get('apply').onclick = () => {
   draw()
 }
 get('refresh').onclick = refresh
-search.oninput = draw
+search.oninput = () => { draw(); saveView() }
+mapping.ontoggle=example.ontoggle=()=>saveView()
+detail.onclose=()=>saveView()
+document.addEventListener('scroll',event=>{
+  if (!restored || suspended) return
+  const el=event.target
+  if (el instanceof HTMLElement && el.matches('.messages') && el.clientHeight) offsets.set(el.parentElement!.dataset.bot!,el.scrollTop)
+  else if (el!==document && el!==get('log')) return
+  if (!scrollTimer) {
+    saveView()
+    scrollTimer=window.setTimeout(saveView,100)
+  }
+},true)
 if (typeof orca !== 'undefined') {
   orca.on?.('workspace.changed',({context})=>{
     const next = context?.workspaceId ?? ''
     const previousWorkspace = workspace ?? lastWorkspace
     workspace = next
-    if (suspended || !previousWorkspace || next===previousWorkspace) return
+    if (!previousWorkspace || next===previousWorkspace) return
     generation++
     applySnapshot({...empty(),workspaceId:next})
     refresh()
   })
   orca.plugin.on('monitor.invalidate', () => {
-    if (suspended) return
+    if (suspended || hidden) return
     readUpdates = settingsDialog.open
     if (reading) pending = true
     else if (!timer) timer = window.setTimeout(refresh,180)
   })
   window.addEventListener('pagehide',()=>{
+    saveView()
     suspended = true
     session++
     updateRequest++
@@ -419,18 +507,32 @@ if (typeof orca !== 'undefined') {
     if (workspace!==undefined && workspace!==lastWorkspace) applySnapshot({...empty(),workspaceId:workspace})
     refresh()
   })
-  const resume = () => {
-    if (!document.hidden && !reading) refresh()
+  // 사이드바의 숨김은 문서 가시성 이벤트 없이 프레임 크기만 바뀔 수도 있다.
+  const visibility = () => {
+    const next=document.hidden || !document.documentElement.clientWidth
+    if (next && !hidden) {
+      saveView()
+      clearTimeout(timer)
+      timer=0
+    }
+    hidden=next
+    if (!hidden && !reading) refresh()
   }
-  window.addEventListener('focus',resume)
-  document.addEventListener('visibilitychange',resume)
-  refresh()
+  // 새 프레임이 첫 조회 직후 포커스를 받더라도 동일한 조회를 반복하지 않는다.
+  window.addEventListener('blur',()=>{restoredAt=-Infinity})
+  window.addEventListener('focus',()=>{
+    if (hidden || !data.at || performance.now()-restoredAt>500) visibility()
+  })
+  document.addEventListener('visibilitychange',visibility)
+  new ResizeObserver(()=>{if (hidden!==(!document.documentElement.clientWidth || document.hidden)) visibility()}).observe(document.documentElement)
+  visibility()
   // 주기 호출은 건너뛰고 변경 알림과 수동 요청만 후속 한 번으로 합친다.
   setInterval(()=>{
-    if (!reading) refresh()
+    if (!hidden && !reading) refresh()
   },5000)
 }
 setInterval(() => {
+  if (suspended || document.hidden || !document.documentElement.clientWidth) return
   get('clock').textContent = String(Date.now())
   draw()
 },500)
@@ -466,7 +568,7 @@ function options(c?:Card,group='',remove=false) {
   for (const g of data.preferences?.groups??[]) team.add(new Option(g,g))
   team.value = data.preferences?.teams.find(t=>t.id===c?.id)?.team ?? ''
   const initial = team.value
-  get('cancel').onclick = ()=>dialog.close()
+  get('cancel').onclick = ()=>{dialog.close();saveView()}
   dialog.querySelector('form')!.onsubmit = async event=>{
     event.preventDefault()
     const save = get('save') as HTMLButtonElement
@@ -481,11 +583,13 @@ function options(c?:Card,group='',remove=false) {
         await persist({group,name:remove?'':name.value.trim()})
       }
       dialog.close()
+      saveView()
     } catch {
       get('problem').textContent = '저장 실패 · 팀 이름 중복과 저장 권한을 확인하세요.'
     } finally { save.disabled=false }
   }
   dialog.showModal()
+  if (c) { selected=c.id; saveView() }
   if (!c && !remove) name.focus()
 }
 
@@ -501,6 +605,14 @@ function bindLayout(tree:HTMLElement,groups:HTMLDetailsElement[],teams:string[],
     el.onpointerdown = e=>{el.draggable=!(e.target as Element).closest('button,.messages,.model')}
     toggle.onclick = async e=>{
       e.stopPropagation()
+      if (collapsed) {
+        if (collapsed.has(c.id)) collapsed.delete(c.id)
+        else collapsed.add(c.id)
+        rendered=''
+        draw()
+        saveView()
+        return
+      }
       toggle.setAttribute('aria-busy','true')
       if (toggle.dataset.saving) return
       toggle.dataset.saving='1'
@@ -514,6 +626,11 @@ function bindLayout(tree:HTMLElement,groups:HTMLDetailsElement[],teams:string[],
       }
     }
     el.tabIndex = 0
+    el.onclick=()=>{
+      selected=c.id
+      tree.querySelectorAll('article').forEach(row=>row.classList.toggle('selected',row===el))
+      saveView()
+    }
     button.onclick = ()=>options(c)
     el.oncontextmenu = e=>{e.preventDefault();options(c)}
     el.onkeydown = e=>{

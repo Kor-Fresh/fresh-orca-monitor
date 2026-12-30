@@ -1,5 +1,6 @@
 import { appendFile, mkdir, open, unlink, rename, writeFile } from 'node:fs/promises'
 import { join, isAbsolute } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
 
 const limit = 262144
 const id = value => typeof value === 'string' && /^[A-Za-z0-9_:@.-]{1,150}$/.test(value)
@@ -62,6 +63,41 @@ async function contents(name='metadata.jsonl') {
   } finally {
     await file.close()
   }
+}
+
+// 단일 관제 패널의 화면 설정만 저장한다. 메시지와 수동 매핑, 실행 상태는 허용하지 않는다.
+function validView(v) {
+  const pos=n=>Number.isFinite(n) && n>=0 && n<=1e8
+  const list=(a,valid)=>Array.isArray(a) && a.length<=500 && a.every(valid)
+  const text=s=>typeof s==='string' && s.length<=256
+  return v && v.version===1 && fields(v,'collapsed detail example filter folded log mapping offsets query selected version x y') &&
+    text(v.query) && ['all','working','waiting','blocked','done','error','unknown','paused'].includes(v.filter) &&
+    list(v.folded,text) && list(v.collapsed,id) && (v.selected==='' || id(v.selected)) &&
+    [v.detail,v.mapping,v.example].every(b=>typeof b==='boolean') && [v.x,v.y,v.log].every(pos) &&
+    list(v.offsets,p=>Array.isArray(p) && p.length===2 && id(p[0]) && pos(p[1]))
+}
+
+export async function panelView(workspace,view) {
+  if (!workspace || typeof workspace!=='string') throw Error()
+  const name='monitor-view-'+createHash('sha256').update(workspace).digest('hex')+'.json'
+  if (view===undefined) {
+    const raw=await contents(name)
+    if (!raw) return null
+    try {
+      const saved=JSON.parse(raw)
+      return validView(saved)?saved:null
+    } catch { return null }
+  }
+  if (!validView(view)) throw Error()
+  const raw=JSON.stringify(view)
+  if (Buffer.byteLength(raw)>limit) throw Error()
+  await mkdir(folder(),{recursive:true})
+  const tmp=join(folder(),name+'.'+randomUUID()+'.tmp')
+  try {
+    await writeFile(tmp,raw,{mode:0o600,flag:'wx'})
+    await rename(tmp,join(folder(),name))
+  } finally { await unlink(tmp).catch(()=>{}) }
+  return view
 }
 
 // 배정 원장은 일반 활동 로그의 보존 기간 및 개수 제한과 분리한다.

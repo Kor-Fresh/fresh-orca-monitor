@@ -50,21 +50,37 @@ export function chart(tree:HTMLElement) {
       slots.set(c.key,next++)
     }
     const count = Math.max(0,...slots.values())+1
-    links.forEach(c=>{
+    const paths=links.flatMap(c=>{
       const i = slots.get(c.key)!
       const source = anchors.get(c.from), target = anchors.get(c.to)
-      if (!source || !target) return
+      if (!source || !target) return []
       const reverse = c.reverse
       // 접힌 카드 옆의 긴 카드를 가로지르지 않도록 같은 행 아래에서 꺾는다.
       const bottom = Math.max(...Array.from(anchors.values()).filter(r=>Math.abs(r.top-source.top)<1).map(r=>r.bottom))
       const offset = (i%2===0?-1:1)*Math.min(target.width/3,6+12*Math.floor(i/2))
       const points = route({x:source.left+source.width/2-bounds.left,y:bottom-bounds.top},
         {x:target.left+target.width/2-bounds.left+offset,y:target.top-bounds.top},bounds.width,i,count,reverse)
+      // 역방향 회신도 같은 목적지 쪽 가로선을 기준으로 비교한다.
+      const a=points[reverse?1:3], b=points[reverse?2:4]
+      const left=Math.min(a[0],b[0]), right=Math.max(a[0],b[0])
       if (bottom>source.bottom) {
         const point=[(reverse?points.at(-1)!:points[0])[0],source.bottom-bounds.top]
         if (reverse) points.push(point)
         else points.unshift(point)
       }
+      return [{c,i,reverse,points,a,b,left,right,top:target.top-bounds.top}]
+    })
+    // 같은 행에서 실제로 겹치는 두 구간만 중심선에서 ±6px 옮긴다.
+    paths.forEach(({a,b,left,right,top},index)=>{
+      const crossing=paths.findIndex((p,j)=>j>index && Math.abs(p.top-top)<1 &&
+        p.left<right && left<p.right && Math.abs(p.a[1]-a[1])<1)
+      if (crossing>=0) {
+        const other=paths[crossing]
+        a[1]=b[1]=top-16
+        other.a[1]=other.b[1]=top-28
+      }
+    })
+    paths.forEach(({c,i,reverse,points})=>{
       const color = c.moving || c.pulse ? palette[i%palette.length] : '#899cb8'
       const [x,y] = points.at(-1)!
       const tail = y+(reverse?10:-10)

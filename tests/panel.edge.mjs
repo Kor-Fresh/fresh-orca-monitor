@@ -233,15 +233,46 @@ async function verify(assignmentsOnly,workersOnly){
   const expected=stable(initial.filter(l=>replying.some(r=>r.tip===l.tip)))
   check('회신 만료 후 좌우와 색상',replying.length===3 && remaining.length===2 &&
     JSON.stringify(expected)===JSON.stringify(stable(remaining)),{expected,actual:stable(remaining)})
+  // 왼쪽 레일이 오른쪽 카드로, 오른쪽 레일이 왼쪽 카드로 향하는 경우만 겹친다.
+  events.splice(0,events.length,...['c','b'].map((to,i)=>({from:'a',to,requestId:'cross_'+i,status:'started',source:'inbox',at})))
+  const cross=()=>{
+    rendered=''
+    lines()
+    return [...get('tree').querySelectorAll('svg path')].map(p=>p.getAttribute('d').slice(1).split(' L').map(s=>s.split(',').map(Number)))
+  }
+  const before=document.body.style.width
+  document.body.style.width='1360px'
+  bots.push({id:'d',name:'DevOps',paused:false})
+  for(const width of [1360,1220]){
+    document.body.style.width=width+'px'
+    const paths=cross()
+    const ys=paths.map(p=>p.at(-2)[1])
+    check('겹친 가로 구간 분리 '+width,paths.length===2 && Math.abs(ys[0]-ys[1])>=12 &&
+      paths.every(p=>p.at(-1)[1]-p.at(-2)[1]>=16 && p.at(-1)[1]-p.at(-2)[1]<=28),ys)
+    const group=get('tree').querySelector('.group')
+    group.open=false
+    group.ontoggle()
+    check('접으면 연결 제거 '+width,cross().length===0)
+    folded.clear()
+  }
+  events[0].to='b';events[1].to='c'
+  const separate=cross()
+  check('겹치지 않는 가로 구간은 같은 높이',separate.length===2 && separate[0].at(-2)[1]===separate[1].at(-2)[1])
+  document.body.style.width=before
   document.body.textContent=JSON.stringify(checks)
 }
 
 // 실제 타이머를 Edge 가상 시간으로 실행하고 응답 순서만 검사에서 제어한다.
 function mockBridge(){
   const requests=[]
-  return {requests,plugin:{
+  const views=new Map()
+  return {requests,views,on(key,fn){if(key==='workspace.changed') this.change=workspaceId=>fn({context:{workspaceId}})},plugin:{
     on(key,fn){if(key==='monitor.invalidate') this.invalidate=fn},
-    request(key){
+    request(key,input){
+      if(key==='monitor.view'){
+        if(input.view) views.set(input.workspaceId,structuredClone(input.view))
+        return Promise.resolve(structuredClone(views.get(input.workspaceId)??null))
+      }
       if(key==='monitor.configure') return Promise.resolve({groups:[],teams:[],leader:'lead',collapsed:['lead']})
       if(key!=='monitor.snapshot') throw Error(key)
       return new Promise((resolve,reject)=>requests.push({resolve,reject,at:Date.now()}))
@@ -304,19 +335,88 @@ async function verifyRefresh(){
     await persist({id:'lead',collapsed:true})
     await answer(stale,true)
     check('저장 전 응답이 설정과 종료 상태를 덮어쓰지 않음',requests.length===7 && done() && data.preferences.collapsed?.includes('lead'))
+    search.value='총괄'
+    search.dispatchEvent(new Event('input'))
+    get('totals').querySelector('.done').click()
+    mapping.open=example.open=true
+    card().querySelector('.toggle').click()
+    card().querySelector('.options').click()
+    await wait(20)
+    check('종료 전 변경 저장',orca.views.get('w')?.detail && orca.views.get('w')?.collapsed.includes('lead'))
+    Object.defineProperty(document,'hidden',{configurable:true,value:true})
+    document.dispatchEvent(new Event('visibilitychange'))
+    orca.plugin.invalidate()
+    await wait(220)
+    check('숨김 중 조회 중단',requests.length===7)
+    Object.defineProperty(document,'hidden',{configurable:true,value:false})
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('focus'))
+    check('표시와 포커스 동시 복귀 시 조회 하나',requests.length===8)
+    await answer(requests.at(-1),false)
+    check('탭 복귀 시 상세와 검색 유지',detail.open && filter==='done' && search.value==='총괄')
+    orca.change('other')
+    requests.at(-1).resolve({at:Date.now(),workspaceId:'other',bots:[],sessions:null})
+    await wait(20)
+    check('다른 작업공간에 이전 상태가 남지 않음',!detail.open && !search.value && filter==='all' && !mapping.open && !selected)
+    orca.change('w')
+    await answer(requests.at(-1),false)
+    check('원래 작업공간의 선택과 펼침 복원',detail.open && selected==='lead' && mapping.open && example.open &&
+      search.value==='총괄' && filter==='done' && card()?.querySelector('.messages').hidden)
+    get('cancel').click()
+    await wait(10)
+    check('명시적으로 닫은 상세는 다시 열지 않음',orca.views.get('w')?.detail===false)
   }catch(error){checks.push({name:String(error),ok:false})}
   document.body.textContent=JSON.stringify(checks)
 }
 
-function runPanel(root,refreshOnly){
+// 이전 문서나 전역 변수를 재사용하지 않고 저장한 값만 새 Edge 프로세스에 넘긴다.
+async function verifyRestart(saved){
+  const checks=[]
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+  const check=(name,ok)=>checks.push({name,ok})
+  if(saved) orca.views.set('w',saved)
+  const bots=['lead','a','b','c','d','e'].map(id=>({id,name:'테스트 '+id,paused:false,chatState:'done',
+    messages:[{kind:'홈 채팅 최근 답변',at:Date.now(),text:(saved?'최신':'이전')+'본문'.repeat(600)}]}))
+  orca.requests[0].resolve({workspaceId:'w',bots,at:Date.now(),sessions:null,preferences:{leader:'lead',groups:['다른 팀'],teams:[{id:'e',team:'다른 팀'}]}})
+  await wait(60)
+  if(!saved){
+    search.value='테스트'
+    search.dispatchEvent(new Event('input'))
+    get('totals').querySelector('.done').click()
+    get('messages-b').parentElement.querySelector('.toggle').click()
+    const group=document.querySelector('.group')
+    group.open=false
+    group.ontoggle()
+    mapping.open=true
+    editor.value='저장 금지 예제'
+    get('messages-a').scrollTop=64
+    get('messages-a').dispatchEvent(new Event('scroll'))
+    window.scrollTo(0,120)
+    get('messages-a').parentElement.querySelector('.options').click()
+    await wait(180)
+    const view=orca.views.get('w')
+    check('저장에 본문과 매핑 제외',!!view && !/본문|저장 금지/.test(JSON.stringify(view)))
+    checks[0].view=view
+  }else{
+    check('재시작 후 선택과 상세',detail.open && selected==='a' && !!document.querySelector('[data-bot="a"].selected'))
+    check('재시작 후 검색과 필터',search.value==='테스트' && filter==='done')
+    check('재시작 후 그룹과 카드 펼침',!document.querySelector('.group').open && get('messages-b').hidden && mapping.open)
+    check('재시작 후 조직도 및 메시지 위치',scrollY===120 && get('messages-a').scrollTop===64)
+    check('재시작 후 최신 본문만 조회',get('messages-a').textContent.includes('최신') && !editor.value)
+    checks.push({name:'재시작 시 중복 요청 없음',ok:orca.requests.length===1,count:orca.requests.length})
+  }
+  document.body.textContent=JSON.stringify(checks)
+}
+
+function runPanel(root,refreshOnly,restart){
   const file=join(root,'panel.html')
   writeFileSync(file,'<!doctype html><meta charset="utf-8"><body><script type="module">let frame; const requestAnimationFrame=fn=>{frame=fn;return 1};\n'+
-    (refreshOnly?'window.orca=('+mockBridge+')();\n'+js+'\nawait ('+verifyRefresh+')()':
+    (refreshOnly?'window.orca=('+mockBridge+')();\n'+js+'\nawait ('+(restart===undefined?verifyRefresh:verifyRestart)+')('+(restart?JSON.stringify(restart):'')+')':
       js+'\n'+verifyWorkers+'\n'+verifyAssignments+'\nawait ('+verify+')('+process.argv.includes('--assignments-only')+','+process.argv.includes('--workers-only')+')')+'</script>')
   const edge=join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe')
   const dom=execFileSync(edge,['--headless','--no-first-run','--disable-background-networking',
-    '--user-data-dir='+join(root,'profile'),'--virtual-time-budget='+(refreshOnly?9000:1500),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,windowsHide:true})
-  const results=JSON.parse(dom.match(/<body>(\[.*?\])<\/body>/s)?.[1]??'null')
+    '--user-data-dir='+join(root,'profile'),'--virtual-time-budget='+(refreshOnly&&restart===undefined?9000:1500),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:30000,windowsHide:true})
+  const results=JSON.parse(dom.match(/<body[^>]*>(\[.*?\])<\/body>/s)?.[1]??'null')
   if(!results?.length) throw Error('패널 검사 결과 없음')
   return results
 }
@@ -325,6 +425,13 @@ const root=mkdtempSync(join(tmpdir(),'monitor-edge-'))
 try {
   const modes=process.argv.includes('--refresh-only')?[true]:process.argv.some(s=>['--assignments-only','--workers-only'].includes(s))?[false]:[false,true]
   const results=modes.flatMap(refreshOnly=>runPanel(root,refreshOnly))
+  if(modes.includes(true)){
+    const [first]=runPanel(root,true,null)
+    if(!first.view) throw Error('재시작 직전 저장 누락')
+    results.push(...runPanel(root,true,first.view))
+    delete first.view
+    results.push(first)
+  }
   console.log(JSON.stringify(results))
   if(results.some(r=>!r.ok)) process.exitCode=1
 } finally {

@@ -5,7 +5,7 @@ import { createUpdates } from './utils/updates.mjs'
 import type { UpdateState } from './protocol'
 
 import { readActivity } from './utils/activity.mjs'
-import { readBridge, readPreferences, savePreference } from './utils/bridge.mjs'
+import { readBridge, readPreferences, savePreference, panelView } from './utils/bridge.mjs'
 
 export function monitor(orca: OrcaWorkerApi, list: () => Promise<Bot[]>, local?: () => Promise<Bridge>, settings?: {
   read:()=>Promise<Preferences>, save:(change:PreferenceChange)=>Promise<Preferences>
@@ -81,6 +81,17 @@ export function monitor(orca: OrcaWorkerApi, list: () => Promise<Bot[]>, local?:
     return { at, workspaceId, bots: rows, bridge, preferences, workerSince, sessions: revision === version ? sessions : null }
   }
   let reading:Promise<Snapshot>|undefined
+  // 이전 프레임의 마지막 저장과 새 프레임의 읽기를 요청 순서대로 처리한다.
+  let views=Promise.resolve()
+  orca.panels.handle('monitor.view',input=>{
+    const result=views.then(async()=>{
+      const owner=(await orca.host.call('workspace.readContext'))?.workspaceId
+      if (!owner || owner!==input?.workspaceId) throw Error()
+      return panelView(owner,input.view)
+    })
+    views=result.then(()=>{},()=>{})
+    return result
+  })
   orca.panels.handle('monitor.updates', async input=>{
     if (!updates) throw Error()
     return await updates.request(input) as UpdateState

@@ -18,10 +18,10 @@
 
 请在 Windows 上使用 Orca 桌面版 1.4.326 或更高版本和本地 Orca CLI。如有需要，请启用 **Settings → Plugins → Turn on plugins**。
 
-在 [GitHub 发布页](https://github.com/Kor-Fresh/fresh-orca-monitor/releases) 打开所需版本，将 `v0.9.0` 替换为完整的版本标签。也可以用该版本的独立发布页 URL 替换 `Kor-Fresh/fresh-orca-monitor@v0.9.0`。
+在 [GitHub 发布页](https://github.com/Kor-Fresh/fresh-orca-monitor/releases) 打开所需版本，将 `v0.10.0` 替换为完整的版本标签。也可以用该版本的独立发布页 URL 替换 `Kor-Fresh/fresh-orca-monitor@v0.10.0`。
 
 ```sh
-orca plugin install Kor-Fresh/fresh-orca-monitor@v0.9.0
+orca plugin install Kor-Fresh/fresh-orca-monitor@v0.10.0
 ```
 
 首次安装 `trusted-worker` 时，`approval_required` 是正常的授权提示，Orca 会在将插件文件写入安装位置前请求授权。该工作进程以当前用户的权限运行。请核对发布者、版本、权限和源代码。仅在信任该版本时，才原样重新执行 CLI 刚刚显示的含 `--approve` 的命令。请勿分享指纹或授权值，也不要预设固定的授权值。
@@ -48,5 +48,5 @@ orca plugin open PLUGIN_KEY
 
 - **读取范围** — 插件通过 `agent:read` 和 `workspace:read` 读取当前工作区及其中的智能体。它还通过本地 CLI 读取本机各工作区的机器人、智能体、聊天预览和最多 300 条完整的收件箱记录。
 - **屏幕显示** — 每张卡片最多显示三条去重后的回复预览。折叠卡片只会隐藏消息，读取仍会继续。敏感内容可能未被遮盖，共享屏幕前请检查面板。
-- **本地存储** — 插件在本机保存团队、卡片顺序、负责人设置和折叠状态。可选的任务分配记录只保存元数据。插件不会将消息正文写入磁盘。
+- **本地存储** — 插件在本机保存团队、卡片顺序和负责人设置。每个工作区分别记住选中的机器人、打开的机器人详情、搜索词、筛选条件、展开状态和滚动位置。可选的任务分配记录只保存元数据。插件不会保存消息正文和手动映射草稿。
 - **自动检测** — 首次向 Run 发送请求时，可能需要等到匹配的回复或发送凭据能确认接收方后才会显示连线。会话难以区分、任务耗时过短或启动延迟时，插件可能无法检测到活动。

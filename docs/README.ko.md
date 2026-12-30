@@ -18,10 +18,10 @@ Orca에서 Bot Monitor 탭을 열면 상태별 봇 수를 확인할 수 있습�
 
 Windows에서 Orca 데스크톱 1.4.326 이상과 로컬 Orca CLI를 사용하세요. 필요하면 **Settings → Plugins → Turn on plugins**를 켜세요.
 
-[GitHub 릴리스](https://github.com/Kor-Fresh/fresh-orca-monitor/releases)에서 원하는 릴리스를 열고 `v0.9.0`를 해당 태그 전체로 바꾸세요. `Kor-Fresh/fresh-orca-monitor@v0.9.0` 대신 해당 릴리스의 개별 페이지 URL을 넣어도 됩니다.
+[GitHub 릴리스](https://github.com/Kor-Fresh/fresh-orca-monitor/releases)에서 원하는 릴리스를 열고 `v0.10.0`를 해당 태그 전체로 바꾸세요. `Kor-Fresh/fresh-orca-monitor@v0.10.0` 대신 해당 릴리스의 개별 페이지 URL을 넣어도 됩니다.
 
 ```sh
-orca plugin install Kor-Fresh/fresh-orca-monitor@v0.9.0
+orca plugin install Kor-Fresh/fresh-orca-monitor@v0.10.0
 ```
 
 `trusted-worker`를 새로 설치할 때 `approval_required`는 Orca가 설치 위치에 플러그인 파일을 쓰기 전에 승인을 요청하는 정상 단계입니다. 워커는 사용자 권한으로 실행됩니다. 게시자, 버전, 권한과 소스 코드를 검토하고 신뢰할 때만 CLI가 방금 표시한 `--approve` 포함 명령을 그대로 다시 실행하세요. 지문이나 승인값을 공유하지 말고 승인값을 고정해 사용하지 마세요.
@@ -48,5 +48,5 @@ orca plugin open PLUGIN_KEY
 
 - **조회 범위** — `agent:read`와 `workspace:read`로 현재 작업공간과 소속 에이전트를 조회합니다. 로컬 CLI로는 이 기기 전체의 봇, 에이전트, 채팅 미리보기와 받은 메일 최대 300건의 전체 내용을 추가로 읽습니다.
 - **화면 노출** — 카드마다 중복을 뺀 답변 미리보기를 최대 3건 표시합니다. 카드를 접어도 메시지 조회는 계속됩니다. 민감한 내용이 가려지지 않을 수 있으므로 화면을 공유하기 전에 패널을 확인하세요.
-- **저장** — 팀, 카드 순서, 총괄 지정과 접힘 상태를 로컬에 저장합니다. 선택 사항인 배정 기록에는 메타데이터만 저장합니다. 플러그인은 메시지 본문을 디스크에 저장하지 않습니다.
+- **저장** — 팀, 카드 순서와 총괄 지정을 로컬에 저장합니다. 선택한 봇, 봇 상세 창, 검색어, 필터, 펼침 상태와 스크롤 위치는 작업공간별로 기억합니다. 선택 사항인 배정 기록에는 메타데이터만 저장합니다. 메시지 본문과 수동 매핑 입력은 저장하지 않습니다.
 - **자동 감지** — Run으로 보낸 첫 요청은 일치하는 회신이나 발송 증표로 수신자를 확인할 때까지 연결선이 없을 수 있습니다. 세션을 구분하기 어렵거나 작업이 짧거나 늦게 시작되면 활동을 감지하지 못할 수 있습니다.
