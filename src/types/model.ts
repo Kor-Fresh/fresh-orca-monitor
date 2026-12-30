@@ -1,0 +1,26 @@
+export type Bot = { id: string, name: string, paused: boolean, home?: boolean, folder?: string, configuredModel?:string, runningModel?:string, chatState?:Session["state"], messages?:{kind:string,at:number,text:string}[] }
+export type Dispatch = {
+  source?: 'receipt' | 'signal' | 'inbox'
+  from: string, to: string, requestId: string, at: number,
+  status: 'waiting' | 'ordered' | 'started' | 'progress' | 'replied' | 'stopped' | 'error'
+}
+export type Bridge = { live?:boolean, pending?:Dispatch[], homes: { botId: string, homeId: string }[], events: Dispatch[] }
+export type Session = {
+  id: string, state: 'working' | 'waiting' | 'blocked' | 'done' | 'error' | 'unknown',
+  since: number, assigned: boolean
+}
+export type Preferences = { collapsed?:string[], leader?: string | null, groups:string[], teams: {id:string,team:string}[] }
+export type PreferenceChange = {id:string,collapsed:boolean} | { id:string, leader:boolean, team?:string } | {id:string, team:string, before?:string} |
+  {group:string, name:string}
+export type Snapshot = {
+  preferences?: Preferences | null
+  bridge?: Bridge | null
+  workerSince?: number
+  workspaceId: string, bots: Bot[] | null, sessions: Session[] | null, at: number
+}
+export type Mapping = {
+  workspaceId: string,
+  bots: { id: string, team: string, sessionId?: string }[],
+  flows: { from: string, to: string, taskId: string, sessionId: string, since: number,
+    at: number, direction: 'order' | 'reply' }[]
+}

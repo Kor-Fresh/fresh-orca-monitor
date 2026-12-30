@@ -1,0 +1,18 @@
+{
+  "workspaceId": "example-workspace",
+  "bots": [
+    { "id": "bot-a", "team": "운영", "sessionId": "session-a" },
+    { "id": "bot-b", "team": "개발", "sessionId": "session-b" }
+  ],
+  "flows": [
+    {
+      "from": "bot-a",
+      "to": "bot-b",
+      "taskId": "task-example",
+      "sessionId": "session-b",
+      "since": 1700000000000,
+      "at": 1700000005000,
+      "direction": "order"
+    }
+  ]
+}

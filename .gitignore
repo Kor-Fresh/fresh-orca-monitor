@@ -1,0 +1,8 @@
+node_modules/
+.orca/
+output/*
+!output/.gitkeep
+.env*
+*.local.json
+/docs/verification.md
+HANDOFF.md
