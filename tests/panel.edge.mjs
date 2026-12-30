@@ -10,6 +10,99 @@ const js=['store/board','components/theme','components/routes','views/panel'].ma
   stripTypeScriptTypes(readFileSync('src/'+name+'.ts','utf8'))
     .replace(/^import .*$/gm,'').replace(/^export /gm,'')).join('\n')
 
+function verifyWorkers(){
+  const checks=[]
+  const at=Date.now()
+  const bots=['lead','fe','be'].map(id=>({id,name:id.toUpperCase(),paused:false,chatState:'done',liveRuns:[]}))
+  const [lead,fe,be]=bots
+  const runs=['fe','be'].map(id=>({kind:'worker',id:'ctx_'+id,role:id.toUpperCase(),
+    runtime:{model:'shared-model',effort:'medium'}}))
+  function assign(bot,items){
+    bot.liveRuns=items
+    bot.activeWorkers=items.map(r=>({dispatchId:r.id,label:'워커 '+r.id.slice(4)}))
+  }
+  assign(lead,runs)
+  data={bots,at,sessions:null,workspaceId:'w',preferences:{groups:[],teams:[],leader:'lead'},
+    bridge:{homes:[],events:[],pending:[]}}
+  const check=(name,ids,working,owners,lines=0,total)=>{
+    frame(performance.now())
+    const tree=get('tree')
+    const cards=[...tree.querySelectorAll('article')].map(c=>c.dataset.bot).sort().join()
+    const rows=[...tree.querySelectorAll('[data-worker-id]')]
+    const actual=rows.map(el=>el.closest('article').dataset.bot+'/'+el.dataset.workerId).sort().join()
+    const models=rows.every(el=>{
+      const card=el.closest('article')
+      const run=bots.find(b=>b.id===card.dataset.bot).liveRuns.find(r=>r.id===el.dataset.workerId)
+      return el.getClientRects().length && el.querySelector('small')?.textContent==='실행 · '+run?.runtime.model+' · 중간' &&
+        el.textContent.split(run.runtime.model).length===2
+    })
+    const connectors=rows.every(el=>{
+      const line=getComputedStyle(el,'::before')
+      return !['none','normal'].includes(line.content) && parseFloat(line.width)>0 && parseFloat(line.borderBottomWidth)>0
+    })
+    const count=Number(get('totals').querySelector('.working strong').textContent)
+    const workers=Number(get('workerCount').textContent)
+    const paths=tree.querySelectorAll('svg path').length
+    const ok=cards===ids && actual===owners && workers===(total??rows.length) && models && connectors && count===working && paths===lines
+    checks.push({name,ok,cards,actual,count,workers,paths,models,connectors})
+  }
+  const toggle=()=>get('totals').querySelector('.working').click()
+  const all='be,fe,lead',both='lead/ctx_be,lead/ctx_fe'
+  filter='all'
+  draw()
+  check('총괄 한 명과 직속 워커 둘',all,1,both)
+  const summary=document.querySelector('#tree .leader .model')
+  checks.push({name:'같은 모델은 총괄 요약에 한 번만 표시',ok:summary.textContent==='shared-model · 중간'})
+  lead.activeWorkers.push({...lead.activeWorkers[0]})
+  draw()
+  check('같은 배정 사본을 한 번만 표시',all,1,both)
+  delete lead.activeWorkers
+  draw()
+  check('워커 목록 생략 시 모델에서 행을 추정하지 않음',all,1,'')
+  assign(lead,runs)
+  draw()
+  toggle()
+  check('실행 필터에서 역할명과 같은 봇 제외','lead',1,both)
+  runs[1].runtime.model='other-model'
+  lead.liveRuns=[...runs].reverse()
+  draw()
+  check('모델 순서 변경 후에도 배정별 모델 유지','lead',1,both)
+  assign(lead,[runs[1]])
+  draw()
+  check('일부 종료 후 남은 직속 워커 유지','lead',1,'lead/ctx_be')
+  toggle()
+  check('필터 해제 후 남은 워커 중복 없음',all,1,'lead/ctx_be')
+  assign(lead,[])
+  draw()
+  check('모든 직속 워커 종료',all,0,'')
+
+  const events=[fe,be].map(({id})=>({from:'lead',to:id,status:'started',source:'inbox',requestId:'msg_'+id,at}))
+  assign(fe,[runs[0]])
+  assign(be,[runs[1]])
+  data.bridge={homes:[],events,pending:events}
+  draw()
+  check('실제 배정은 수신 봇 둘과 개별 선',all,2,'be/ctx_be,fe/ctx_fe',2)
+  toggle()
+  check('실행 필터에서 지시자와 두 수신 봇 연결',all,2,'be/ctx_be,fe/ctx_fe',2)
+  search.value='FE'
+  search.dispatchEvent(new Event('input'))
+  check('검색으로 한 봇만 보여도 전체 워커 수 유지','fe,lead',2,'fe/ctx_fe',1,2)
+  search.value=''
+  search.dispatchEvent(new Event('input'))
+  check('검색 해제 후 두 선과 워커 복원',all,2,'be/ctx_be,fe/ctx_fe',2)
+  assign(fe,[])
+  data.bridge={homes:[],events:events.slice(1),pending:events.slice(1)}
+  draw()
+  check('필터 갱신 시 남은 수신자와 선 유지','be,lead',1,'be/ctx_be',1)
+  toggle()
+  check('실제 배정 필터 해제',all,1,'be/ctx_be',1)
+  assign(be,[])
+  data.bridge={homes:[],events:[],pending:[]}
+  draw()
+  check('모든 수신 업무 종료',all,0,'')
+  return checks
+}
+
 function verifyAssignments(){
   const checks=[]
   const at=Date.now()
@@ -41,9 +134,10 @@ function verifyAssignments(){
   return checks
 }
 
-async function verify(assignmentsOnly){
-  const assignments=verifyAssignments()
-  if(assignmentsOnly){
+async function verify(assignmentsOnly,workersOnly){
+  const assignments=assignmentsOnly?[]:verifyWorkers()
+  if(!workersOnly) assignments.push(...verifyAssignments())
+  if(assignmentsOnly || workersOnly){
     document.body.textContent=JSON.stringify(assignments)
     return
   }
@@ -218,7 +312,7 @@ function runPanel(root,refreshOnly){
   const file=join(root,'panel.html')
   writeFileSync(file,'<!doctype html><meta charset="utf-8"><body><script type="module">let frame; const requestAnimationFrame=fn=>{frame=fn;return 1};\n'+
     (refreshOnly?'window.orca=('+mockBridge+')();\n'+js+'\nawait ('+verifyRefresh+')()':
-      js+'\n'+verifyAssignments+'\nawait ('+verify+')('+process.argv.includes('--assignments-only')+')')+'</script>')
+      js+'\n'+verifyWorkers+'\n'+verifyAssignments+'\nawait ('+verify+')('+process.argv.includes('--assignments-only')+','+process.argv.includes('--workers-only')+')')+'</script>')
   const edge=join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe')
   const dom=execFileSync(edge,['--headless','--no-first-run','--disable-background-networking',
     '--user-data-dir='+join(root,'profile'),'--virtual-time-budget='+(refreshOnly?9000:1500),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,windowsHide:true})
@@ -229,7 +323,7 @@ function runPanel(root,refreshOnly){
 
 const root=mkdtempSync(join(tmpdir(),'monitor-edge-'))
 try {
-  const modes=process.argv.includes('--refresh-only')?[true]:process.argv.includes('--assignments-only')?[false]:[false,true]
+  const modes=process.argv.includes('--refresh-only')?[true]:process.argv.some(s=>['--assignments-only','--workers-only'].includes(s))?[false]:[false,true]
   const results=modes.flatMap(refreshOnly=>runPanel(root,refreshOnly))
   console.log(JSON.stringify(results))
   if(results.some(r=>!r.ok)) process.exitCode=1

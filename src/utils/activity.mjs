@@ -1,12 +1,19 @@
+import { isDeepStrictEqual } from 'node:util'
 import { modelSettings, previews, query, readBots, redact } from './roster.mjs'
 
-function unique(rows,key) {
+function unique(rows,key,same) {
   const map = new Map()
   for (const row of rows) {
     const id = key(row)
-    if (id) map.set(id,map.has(id)?null:row)
+    if (!id || (map.has(id) && same?.(map.get(id),row))) continue
+    map.set(id,map.has(id)?null:row)
   }
   return map
+}
+
+// 같은 배정의 동일한 사본만 합치고 소유권이나 상태가 충돌하면 제외한다.
+function dispatches(rows) {
+  return [...unique(rows,w=>w.dispatchId,isDeepStrictEqual).values()].filter(Boolean)
 }
 
 const observed = new Map()
@@ -21,7 +28,7 @@ function workerModels(settings) {
 export async function readWorkers(run=query) {
   const list = await run(['orchestration','worker-list','--terminal-state','active','--full']).catch(()=>null)
   if (!list?.ok || !Array.isArray(list.result?.workers)) return []
-  const queue = [...unique(list.result.workers,w=>w.dispatchId).values()].filter(w=>{
+  const queue = dispatches(list.result.workers).filter(w=>{
     const p = w?.projection
     return w && /^ctx_[\w-]+$/.test(w.dispatchId) && /^task_[\w-]+$/.test(w.taskId) && /^run_[\w-]+$/.test(w.runId) &&
       w.terminalState==='active' && w.workerState==='ready' && w.dispatchStatus==='dispatched' &&
@@ -92,6 +99,7 @@ export function activity(bots,confirmed,chats,agents,mail,now=Date.now(),turns=n
     delete bot.runningEffort
     delete bot.chatState
     delete bot.liveRuns
+    delete bot.activeWorkers
     delete bot.messages
     if (before.get(bot.name)!==bot || after.get(bot.name)?.id!==bot.id || !chats.has(bot.id)) continue
     bot.messages = []
@@ -120,16 +128,21 @@ export function activity(bots,confirmed,chats,agents,mail,now=Date.now(),turns=n
       bot.chatState = session.state==='done' && chat.lastTurn?.outcome==='failure'?'error':session.state
   }
   // 소유 채팅이 종료되어도 해당 세션이 직접 시작한 워커는 별도로 실행될 수 있다.
-  const assignees = unique(workers,w=>w.assigneeSessionId)
+  const links = dispatches(workers)
+  const assignees = unique(links,w=>w.assigneeSessionId)
   const delegated = new Map()
-  for (const link of unique(workers,w=>w.dispatchId).values()) {
-    if (!link || assignees.get(link.assigneeSessionId)!==link ||
+  for (const link of links) {
+    if (typeof link.dispatchId!=='string' || !/^ctx_[\w-]+$/.test(link.dispatchId) ||
+        assignees.get(link.assigneeSessionId)!==link ||
         handles.has('orca_session_id:'+link.assigneeSessionId) ||
         !isWorking(sessions.get(link.assigneeSessionId))) continue
     const owner = handles.get('orca_session_id:'+link.creatorSessionId)
     if (!owner) continue
     owner.bot.liveRuns ??= []
     owner.bot.liveRuns.push({kind:'worker',id:link.dispatchId,...workerModels(link.workerSettings)})
+    // 자유 입력인 작업 지시와 진행 메모 대신 공식 배정 식별자만 표시한다.
+    owner.bot.activeWorkers ??= []
+    owner.bot.activeWorkers.push({dispatchId:link.dispatchId,label:'워커 '+link.dispatchId.slice(4).slice(-6)})
     if (!/^msg_[\w-]+$/.test(link.requestId) || !/^run_[\w-]+$/.test(link.runId)) continue
     const prior = delegated.get(link.requestId)
     if (prior === undefined) delegated.set(link.requestId,{owner,runId:link.runId})

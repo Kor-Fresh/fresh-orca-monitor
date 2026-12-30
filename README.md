@@ -18,10 +18,10 @@ Open the Bot Monitor tab in Orca to see how many bots are in each state.
 
 Use Orca Desktop 1.4.326 or later on Windows with the local Orca CLI. If needed, enable **Settings → Plugins → Turn on plugins**.
 
-Open a specific release on [GitHub Releases](https://github.com/Kor-Fresh/fresh-orca-monitor/releases). Replace `v0.8.0` with its full tag. You can also use that release’s page URL in place of `Kor-Fresh/fresh-orca-monitor@v0.8.0`.
+Open a specific release on [GitHub Releases](https://github.com/Kor-Fresh/fresh-orca-monitor/releases). Replace `v0.9.0` with its full tag. You can also use that release’s page URL in place of `Kor-Fresh/fresh-orca-monitor@v0.9.0`.
 
 ```sh
-orca plugin install Kor-Fresh/fresh-orca-monitor@v0.8.0
+orca plugin install Kor-Fresh/fresh-orca-monitor@v0.9.0
 ```
 
 On a new `trusted-worker` installation, `approval_required` is a normal prompt before Orca writes plugin files to the installation location. The worker runs with your user privileges. Review the publisher, version, permissions and source code. Only if you trust the release, rerun the exact command the CLI just displayed with `--approve`. Never share fingerprints or approval values, or hard-code an approval value.

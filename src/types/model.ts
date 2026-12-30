@@ -5,6 +5,7 @@ export type LiveRun = {
 }
 export type Bot = {
   id:string, name:string, paused:boolean, home?:boolean, folder?:string
+  activeWorkers?: Array<{dispatchId:string,label:string}>
   configuredModel?:string, configuredEffort?:string, runningModel?:string, runningEffort?:string
   chatState?:Session["state"], liveRuns?:LiveRun[], messages?:{kind:string,at:number,text:string}[]
 }

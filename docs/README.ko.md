@@ -18,10 +18,10 @@ Orca에서 Bot Monitor 탭을 열면 상태별 봇 수를 확인할 수 있습�
 
 Windows에서 Orca 데스크톱 1.4.326 이상과 로컬 Orca CLI를 사용하세요. 필요하면 **Settings → Plugins → Turn on plugins**를 켜세요.
 
-[GitHub 릴리스](https://github.com/Kor-Fresh/fresh-orca-monitor/releases)에서 원하는 릴리스를 열고 `v0.8.0`를 해당 태그 전체로 바꾸세요. `Kor-Fresh/fresh-orca-monitor@v0.8.0` 대신 해당 릴리스의 개별 페이지 URL을 넣어도 됩니다.
+[GitHub 릴리스](https://github.com/Kor-Fresh/fresh-orca-monitor/releases)에서 원하는 릴리스를 열고 `v0.9.0`를 해당 태그 전체로 바꾸세요. `Kor-Fresh/fresh-orca-monitor@v0.9.0` 대신 해당 릴리스의 개별 페이지 URL을 넣어도 됩니다.
 
 ```sh
-orca plugin install Kor-Fresh/fresh-orca-monitor@v0.8.0
+orca plugin install Kor-Fresh/fresh-orca-monitor@v0.9.0
 ```
 
 `trusted-worker`를 새로 설치할 때 `approval_required`는 Orca가 설치 위치에 플러그인 파일을 쓰기 전에 승인을 요청하는 정상 단계입니다. 워커는 사용자 권한으로 실행됩니다. 게시자, 버전, 권한과 소스 코드를 검토하고 신뢰할 때만 CLI가 방금 표시한 `--approve` 포함 명령을 그대로 다시 실행하세요. 지문이나 승인값을 공유하지 말고 승인값을 고정해 사용하지 마세요.

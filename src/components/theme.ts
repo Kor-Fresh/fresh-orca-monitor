@@ -10,6 +10,16 @@ body{inline-size:100%;contain:inline-size;overflow-wrap:anywhere;font-variant-nu
 .model{display:flex;white-space:pre;font-size:13px;font-weight:600;color:light-dark(#244d7c,#bdd8ff);margin-top:5px}
 .model>span:first-child{overflow:hidden;text-overflow:ellipsis}
 .model>span+span{flex:none}
+.workers{list-style:none;margin:6px 0 8px 5px;padding:0;color:var(--tone);font-size:12px}
+.workers li{position:relative;padding:6px 0 0 22px}
+.workers small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.workers li:before,.workers li:after{content:'';position:absolute;left:0}
+.workers li:before{top:0;width:15px;height:14px;border:solid currentColor;border-width:0 0 2px 2px;border-bottom-left-radius:5px}
+.workers li:not(:last-child):after{top:11px;bottom:0;border-left:2px solid}
+@media(prefers-reduced-motion:no-preference){
+  .workers b:before{content:'';position:absolute;left:0;top:12px;width:6px;height:6px;border-radius:50%;background:currentColor;animation:workerFlow 1.6s linear infinite}
+  @keyframes workerFlow{from{transform:translateX(-2px)}to{transform:translateX(13px)}}
+}
 #tree article .row b{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tree article>small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tree .row{flex-wrap:nowrap}

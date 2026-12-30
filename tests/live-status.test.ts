@@ -108,10 +108,34 @@ test('추가 채팅에서 위임한 워커의 실행과 설정은 봇의 모델�
     assert.equal(current.configuredModel,'bot-default')
     assert.equal(current.configuredEffort,'high')
     assert.deepEqual(current.liveRuns,[{kind:'worker',id:'ctx_one',...workerSettings}])
-    for(const invalid of [[worker,worker],[worker,{...worker,dispatchId:'ctx_two'}]]){
+    for(const invalid of [[worker,{...worker,creatorSessionId:'home'}],[worker,{...worker,dispatchId:'ctx_two'}]]){
       assert.equal(observe(chats,agents,invalid,row).row.liveRuns?.length??0,0)
     }
   }
+})
+
+test('직속 워커는 배정별로 한 번만 표시하고 소유자와 종료 상태를 구분한다',()=>{
+  const a=bot(), b:Bot={...bot(),id:'b',name:'B'}
+  const bots=[a,b]
+  const chats=new Map([['a',[chat('home',true,false)]],['b',[{...chat('other',true,false),botId:'b'}]]])
+  const one={...delegation('a123456'),label:'C:/private',role:'B',body:'비공개',progress_note:'원문'}
+  const two=delegation('b123456'), three=delegation('three','other')
+  const workers=[one,{...one},two,three,{...delegation('four','unknown'),role:'A'}]
+  function collect(active:string[]){
+    const agents=active.map(id=>agent('worker-'+id,true))
+    const result=activity(bots,bots,chats,agents,[],now,new Map(),[],workers)
+    assert.deepEqual(result.pending,[])
+    assert.deepEqual(result.events,[])
+  }
+  collect(['a123456','b123456','three','four'])
+  assert.deepEqual(a.activeWorkers,[{dispatchId:'ctx_a123456',label:'워커 123456'},{dispatchId:'ctx_b123456',label:'워커 123456'}])
+  assert.deepEqual(b.activeWorkers,[{dispatchId:'ctx_three',label:'워커 three'}])
+  assert.equal(a.liveRuns?.length,2)
+  collect(['b123456'])
+  assert.deepEqual(a.activeWorkers,[{dispatchId:'ctx_b123456',label:'워커 123456'}])
+  assert.equal(b.activeWorkers,undefined)
+  collect([])
+  assert.equal(a.activeWorkers,undefined)
 })
 
 test('홈과 추가 채팅에서 위임한 작업은 생성자가 종료돼도 해당 봇만 실행 중이다',()=>{
@@ -177,7 +201,8 @@ test('위임 조회는 활성 소유자와 배정 세부 정보가 일치하는 
   const finished={...worker,terminalState:'reclaimable',workerState:'succeeded',dispatchStatus:'completed',
     projection:{...worker.projection,outcome:'succeeded'}}
   assert.deepEqual((await query([finished],dispatch,live)).result,[])
-  assert.deepEqual((await query([worker,worker],dispatch)).result,[])
+  assert.deepEqual((await query([worker,{...worker}],dispatch)).result,valid.result)
+  assert.deepEqual((await query([worker,finished],dispatch)).result,[])
   assert.deepEqual(await readWorkers(async()=>{throw Error('조회 거부')}),[])
   for(const change of [{completed_at:now},{capability_revoked_at:now},{run_id:'run_old'},
     {assignee_handle:'structworker_other'},{creator_orca_session_id:'worker-one'}]){
@@ -213,6 +238,58 @@ test('동시 채팅과 위임 두 건은 한 번 집계하고 마지막 작업�
       assert.equal(row.runningModel,undefined)
       assert.equal(row.liveRuns?.length??0,0)
     }
+  }
+})
+
+// 같은 역할명이라도 실제 수신 봇의 채팅에서 시작한 위임만 배정선의 근거가 된다.
+function parallel(assigned:boolean){
+  const bots:Bot[]=['Lead','FE','BE'].map((name,i)=>({id:'abc'[i],name,paused:false}))
+  const chats=new Map(bots.map(({id})=>[id,[{...chat('home-'+id,true,false),botId:id}]]))
+  const sent=new Date(now-20000).toISOString()
+  const orders=bots.slice(1).map(({id},i)=>({id:'msg_'+id,sequence:i+1,read:1,type:'question',
+    created_at:sent,delivered_at:sent,from_handle:'orca_session_id:home-a',to_handle:'run:run_'+id,
+    run_id:'run_'+id,payload:{botRequest:{from:'Lead'}}}))
+  const links=bots.slice(1).map(({id,name},i)=>({
+    ...delegation(id,assigned?'home-'+id:'home-a'),role:name,
+    workerSettings:{runtime:{model:'shared',effort:'medium'}},
+    ...(assigned?{requestId:orders[i].id,runId:orders[i].run_id}:{})
+  }))
+  const turns=new Map()
+  return (active:string[])=>{
+    const agents=[...bots.map(b=>agent('home-'+b.id,false)),
+      ...links.map(w=>agent(w.assigneeSessionId,active.includes(w.dispatchId)))]
+    const auto=activity(bots,bots,chats,agents,assigned?orders:[],now,turns,[],links)
+    const cards=board({at:now,workspaceId:'w',sessions:null,bots,preferences:{leader:'a',groups:[],teams:[]},
+      bridge:{homes:[],...auto} as Bridge},null,now)
+    return {
+      working:cards.filter(c=>c.state==='working').map(c=>c.id).sort(),
+      workers:cards.flatMap(c=>c.workers.map(w=>c.id+'/'+w.dispatchId)).sort(),
+      lines:cards.flatMap(c=>c.connections.filter(l=>l.moving).map(l=>l.from+'/'+l.to+'/'+l.key)).sort(),
+      pending:auto.pending.map(e=>e.requestId).sort(),
+      connections:cards.flatMap(c=>c.connections)
+    }
+  }
+}
+
+test('총괄 직속 워커의 역할명이 FE·BE 봇과 같아도 봇 하나와 워커 두 건만 집계한다',()=>{
+  const observe=parallel(false)
+  for(const ids of [['ctx_b','ctx_c'],['ctx_c'],[]]){
+    const result=observe(ids)
+    assert.deepEqual(result.working,ids.length?['a']:[])
+    assert.deepEqual(result.workers,ids.map(id=>'a/'+id))
+    assert.deepEqual(result.pending,[])
+    assert.deepEqual(result.connections,[])
+  }
+})
+
+test('실제 FE·BE 수신 배정은 각 봇에 연결하고 남은 위임과 지시선만 유지한다',()=>{
+  const observe=parallel(true)
+  for(const ids of [['b','c'],['c'],[]]){
+    const result=observe(ids.map(id=>'ctx_'+id))
+    assert.deepEqual(result.working,ids)
+    assert.deepEqual(result.workers,ids.map(id=>id+'/ctx_'+id))
+    assert.deepEqual(result.pending,ids.map(id=>'msg_'+id))
+    assert.deepEqual(result.lines,ids.map(id=>'a/'+id+'/msg_'+id))
   }
 })
 

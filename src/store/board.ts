@@ -40,26 +40,35 @@ const effortLabels = new Map([
   ['minimal','최소'], ['low','낮음'], ['medium','중간'], ['high','높음'], ['xhigh','매우 높음'], ['none','없음']
 ])
 
+function modelValue(model?:string, effort?:string) {
+  const name = model?.replace(/^gpt-(?=\d)/i,'GPT-').replace(/^GPT-([\d.]+)-([a-z])/,(_,version,first)=>'GPT-'+version+'-'+first.toUpperCase())
+  const level = effort && (effortLabels.get(effort.toLowerCase()) ?? effort)
+  return [name,level].filter(Boolean).join(' · ')
+}
+
+function runModel(run:LiveRun) {
+  const runtime = modelValue(run.runtime?.model,run.runtime?.effort)
+  return runtime ? {source:'실행',value:runtime} :
+    {source:'설정',value:modelValue(run.configured?.model,run.configured?.effort)}
+}
+
 function modelRows(bot: Bot, running: boolean) {
   const rows: {source:string, value:string}[] = []
-  function add(source:string, model?:string, effort?:string) {
-    const name = model?.replace(/^gpt-(?=\d)/i,'GPT-').replace(/^GPT-([\d.]+)-([a-z])/,(_,version,first)=>'GPT-'+version+'-'+first.toUpperCase())
-    const level = effort && (effortLabels.get(effort.toLowerCase()) ?? effort)
-    const value = [name,level].filter(Boolean).join(' · ')
+  function add(source:string, value:string) {
     if (value && !rows.some(row=>row.source===source && row.value===value)) rows.push({source,value})
   }
   // 부분 정보도 같은 실행과 출처 안에서만 표시한다.
   function addRun(run: LiveRun, label:string) {
-    if (run.runtime?.model || run.runtime?.effort) add(label+' 실행',run.runtime.model,run.runtime.effort)
-    else if (run.configured?.model || run.configured?.effort) add(label+' 설정',run.configured.model,run.configured.effort)
+    const {source,value} = runModel(run)
+    add(label+' '+source,value)
   }
   const runs = running ? bot.liveRuns ?? [] : []
   const chats = runs.filter(r=>r.kind==='chat').sort((a,b)=>Number(!!b.home)-Number(!!a.home))
   for (const chat of chats) addRun(chat,chat.home?'홈 채팅':'추가 채팅')
-  if (!rows.length && running) add('채팅 실행',bot.runningModel,bot.runningEffort)
+  if (!rows.length && running) add('채팅 실행',modelValue(bot.runningModel,bot.runningEffort))
   const workers = runs.filter(r=>r.kind==='worker').sort((a,b)=>Number(!!b.runtime)-Number(!!a.runtime))
   for (const worker of workers) addRun(worker,'위임 워커')
-  if (!rows.length) add('봇 설정',bot.configuredModel,bot.configuredEffort)
+  if (!rows.length) add('봇 설정',modelValue(bot.configuredModel,bot.configuredEffort))
   return rows
 }
 
@@ -83,7 +92,15 @@ export function board(data: Snapshot, mapping: Mapping | null, now: number, open
     const binding = map?.bots.find(b => b.id === bot.id)
     const session = sessionFor(bot.id)
     const chatState = fresh ? bot.chatState : undefined
-    const working = session?.state==='working' || chatState==='working' || (fresh && !!bot.liveRuns?.length)
+    // 모델이나 역할이 같아도 소유 봇 안에서 배정 ID별로 표시한다.
+    const activeWorkers = fresh && !bot.paused ? bot.activeWorkers ?? [] : []
+    const models = new Map(bot.liveRuns?.filter(r=>r.kind==='worker').map(r=>[r.id,r]))
+    const distinct = new Map(activeWorkers.map(w=>[w.dispatchId,w]))
+    const workers = Array.from(distinct.values(),worker=>{
+      const run = models.get(worker.dispatchId)
+      return {...worker,model:run && runModel(run)}
+    })
+    const working = session?.state==='working' || chatState==='working' || (fresh && !!bot.liveRuns?.length) || workers.length>0
     const state: keyof typeof labels = bot.paused ? 'paused' : working ? 'working' : chatState ?? session?.state ?? 'unknown'
     const automatic = !!session && !binding?.sessionId
     const related = events.filter(e=>(e.status==='replied'?e.from:e.to)===bot.id)
@@ -126,7 +143,7 @@ export function board(data: Snapshot, mapping: Mapping | null, now: number, open
     const team = (bot.folder ?? saved?.team ?? binding?.team) || '미분류'
     const position = saved ? data.preferences!.teams.indexOf(saved) : Number.MAX_SAFE_INTEGER
     const teamSource = bot.folder?'Orca 폴더':saved?'저장한 팀':binding?'패널 매핑':'폴더 미확인'
-    return { ...bot, modelRows:modelRows(bot,state==='working'), team, position, teamSource, state, automatic, dispatch, source, flow, moving, assignment, connections, activeCount:active.length, pulse }
+    return { ...bot, workers, modelRows:modelRows(bot,state==='working'), team, position, teamSource, state, automatic, dispatch, source, flow, moving, assignment, connections, activeCount:active.length, pulse }
   }).sort((a,b) => a.team.localeCompare(b.team,'ko',{numeric:true}) ||
     a.position-b.position || a.name.localeCompare(b.name,'ko',{numeric:true}) || a.id.localeCompare(b.id))
 }

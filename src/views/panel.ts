@@ -21,9 +21,10 @@ document.body.innerHTML = `
 <p id="message" role="status"></p></details>
 <nav id="totals" aria-label="상태 필터"></nav>
 <main><section><div class="tools"><h2>팀 조직도</h2>
+<span class="badge working">진행 워커 <b id="workerCount">0</b></span>
 <input type="search" aria-label="검색" placeholder="팀 · 봇 이름 · ID 검색"><small id="count"></small>
 <button id="add">＋ 팀 추가</button><button id="fold">모두 접기</button></div>
-<p id="notice" role="status"></p><div id="tree"></div><footer>실행 중인 채팅·위임 작업과 SDK 세션을 봇별로 한 번씩 집계합니다. 업무 회신은 공식 메일 기준이며 미리보기 시각은 채팅의 마지막 활동입니다.</footer>
+<p id="notice" role="status"></p><div id="tree"></div><footer>실행 중인 봇은 한 번씩, 진행 워커는 전체 봇의 위임 작업별로 집계합니다. 업무 회신은 공식 메일 기준이며 미리보기 시각은 채팅의 마지막 활동입니다.</footer>
 </section><aside><h2>활동 기록</h2><div id="log"></div></aside></main>
 <dialog id="options"><form><h2 id="caption"></h2>
 <label id="choose"><input type="checkbox" id="chief"> 총괄로 지정</label>
@@ -183,6 +184,17 @@ function record(cards: Card[]) {
   }
 }
 
+function workerList(c:Card) {
+  if (!c.workers.length) return ''
+  const labels = c.workers.map(w=>w.label)
+  return `<ul class="workers" aria-label="진행 워커">${c.workers.map(({dispatchId,label,model})=>{
+    const id = escapeText(dispatchId).replaceAll('"','&quot;')
+    const name = labels.indexOf(label)===labels.lastIndexOf(label) ? label : label+' · '+dispatchId
+    return `<li data-worker-id="${id}" title="${id}"><b>${escapeText(name)}</b> · 진행 중
+      ${model?.value?`<small>${model.source} · ${escapeText(model.value)}</small>`:''}</li>`
+  }).join('')}</ul>`
+}
+
 function card(c: Card, leader=false) {
   const values = new Set(c.modelRows.map(row=>row.value))
   const details = c.modelRows.map(row=>row.source+' · '+row.value).join('\n') || '미확인'
@@ -197,6 +209,7 @@ function card(c: Card, leader=false) {
     ${leader?'<small>'+(data.preferences?.leader===c.id?'총괄':'총괄 후보')+' · '+escapeText(c.team)+'</small>':''}
     <small>${c.moving?'<b>'+label+'</b>':label}</small>
     <div class="model" role="group" title="${modelLabel}" aria-label="${modelLabel}"><span>${escapeText(c.modelRows[0]?.value ?? '미확인')}</span>${values.size>1?`<span> +${values.size-1}</span>`:''}</div>
+    ${workerList(c)}
     <button class="toggle" type="button" aria-controls="messages-${c.id}" aria-expanded="${expanded}" aria-label="${escapeText(c.name).replaceAll('"','&quot;')} 메시지 ${expanded?'접기':'펼치기'}">메시지 ${expanded?'접기 ▴':'펼치기 ▾'}</button>
     <div class="messages" id="messages-${c.id}" ${expanded?'':'hidden'} tabindex="0" role="region" aria-label="${escapeText(c.name).replaceAll('"','&quot;')} 최근 업무 메시지">${c.messages?.map(m=>
       "<p><small>"+escapeText(m.kind.replace("최근 답변","미리보기"))+" · "+new Date(m.at).toLocaleString("ko-KR")+"</small>"+escapeText(m.text)+"</p>"
@@ -214,6 +227,7 @@ function draw() {
   if (dragging) return
   if (rendered === signature) return
   rendered = signature
+  get('workerCount').textContent = String(cards.reduce((n,c)=>n+c.workers.length,0))
   record(cards)
   for (const e of data.bridge?.events ?? []) {
     const key = e.requestId+'|'+e.status+'|'+e.at
@@ -226,7 +240,7 @@ function draw() {
     if (log.childElementCount > 80) log.lastElementChild!.remove()
   }
   const focusedFilter = get('totals').querySelector('button:focus')?.className
-  get('totals').innerHTML = Object.entries({all:'전체 봇',...labels}).map(([state,label]) =>
+  get('totals').innerHTML = Object.entries({all:'전체 봇',...labels,working:'실행 중 봇'}).map(([state,label]) =>
     `<button class="${state}" aria-pressed="${filter === state}">${label}<strong>${cards.filter(c=>state==='all'||c.state===state).length}</strong></button>`).join('')
   if (focusedFilter) get('totals').querySelector<HTMLElement>('.'+focusedFilter)?.focus({preventScroll:true})
   get('totals').querySelectorAll('button').forEach(b => b.onclick = () => {
