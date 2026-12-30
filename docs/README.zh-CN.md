@@ -18,10 +18,10 @@
 
 请在 Windows 上使用 Orca 桌面版 1.4.326 或更高版本和本地 Orca CLI。如有需要，请启用 **Settings → Plugins → Turn on plugins**。
 
-在 [GitHub 发布页](https://github.com/Kor-Fresh/fresh-orca-monitor/releases) 打开所需版本，将 `vX.Y.Z` 替换为完整的版本标签。也可以用该版本的独立发布页 URL 替换 `Kor-Fresh/fresh-orca-monitor@vX.Y.Z`。
+在 [GitHub 发布页](https://github.com/Kor-Fresh/fresh-orca-monitor/releases) 打开所需版本，将 `v0.8.0` 替换为完整的版本标签。也可以用该版本的独立发布页 URL 替换 `Kor-Fresh/fresh-orca-monitor@v0.8.0`。
 
 ```sh
-orca plugin install Kor-Fresh/fresh-orca-monitor@vX.Y.Z
+orca plugin install Kor-Fresh/fresh-orca-monitor@v0.8.0
 ```
 
 首次安装 `trusted-worker` 时，`approval_required` 是正常的授权提示，Orca 会在将插件文件写入安装位置前请求授权。该工作进程以当前用户的权限运行。请核对发布者、版本、权限和源代码。仅在信任该版本时，才原样重新执行 CLI 刚刚显示的含 `--approve` 的命令。请勿分享指纹或授权值，也不要预设固定的授权值。

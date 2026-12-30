@@ -1,4 +1,4 @@
-import type { Mapping, Snapshot } from '../types/model'
+import type { Bot, LiveRun, Mapping, Snapshot } from '../types/model'
 
 export const labels = {
   working: '실행 중', waiting: '대기', blocked: '확인 필요', done: '종료',
@@ -36,6 +36,33 @@ export function parseMap(raw: string, data: Snapshot): Mapping {
   return m
 }
 
+const effortLabels = new Map([
+  ['minimal','최소'], ['low','낮음'], ['medium','중간'], ['high','높음'], ['xhigh','매우 높음'], ['none','없음']
+])
+
+function modelRows(bot: Bot, running: boolean) {
+  const rows: {source:string, value:string}[] = []
+  function add(source:string, model?:string, effort?:string) {
+    const name = model?.replace(/^gpt-(?=\d)/i,'GPT-').replace(/^GPT-([\d.]+)-([a-z])/,(_,version,first)=>'GPT-'+version+'-'+first.toUpperCase())
+    const level = effort && (effortLabels.get(effort.toLowerCase()) ?? effort)
+    const value = [name,level].filter(Boolean).join(' · ')
+    if (value && !rows.some(row=>row.source===source && row.value===value)) rows.push({source,value})
+  }
+  // 부분 정보도 같은 실행과 출처 안에서만 표시한다.
+  function addRun(run: LiveRun, label:string) {
+    if (run.runtime?.model || run.runtime?.effort) add(label+' 실행',run.runtime.model,run.runtime.effort)
+    else if (run.configured?.model || run.configured?.effort) add(label+' 설정',run.configured.model,run.configured.effort)
+  }
+  const runs = running ? bot.liveRuns ?? [] : []
+  const chats = runs.filter(r=>r.kind==='chat').sort((a,b)=>Number(!!b.home)-Number(!!a.home))
+  for (const chat of chats) addRun(chat,chat.home?'홈 채팅':'추가 채팅')
+  if (!rows.length && running) add('채팅 실행',bot.runningModel,bot.runningEffort)
+  const workers = runs.filter(r=>r.kind==='worker').sort((a,b)=>Number(!!b.runtime)-Number(!!a.runtime))
+  for (const worker of workers) addRun(worker,'위임 워커')
+  if (!rows.length) add('봇 설정',bot.configuredModel,bot.configuredEffort)
+  return rows
+}
+
 export function board(data: Snapshot, mapping: Mapping | null, now: number, openedAt = 0) {
   const map = mapping?.workspaceId === data.workspaceId ? mapping : null
   const fresh = now >= data.at && now - data.at < 12000
@@ -55,13 +82,16 @@ export function board(data: Snapshot, mapping: Mapping | null, now: number, open
   return (data.bots ?? []).map(bot => {
     const binding = map?.bots.find(b => b.id === bot.id)
     const session = sessionFor(bot.id)
-    const state: keyof typeof labels = bot.paused ? 'paused' : (fresh?bot.chatState:undefined) ?? session?.state ?? 'unknown'
+    const chatState = fresh ? bot.chatState : undefined
+    const working = session?.state==='working' || chatState==='working' || (fresh && !!bot.liveRuns?.length)
+    const state: keyof typeof labels = bot.paused ? 'paused' : working ? 'working' : chatState ?? session?.state ?? 'unknown'
     const automatic = !!session && !binding?.sessionId
     const related = events.filter(e=>(e.status==='replied'?e.from:e.to)===bot.id)
     const latest = new Map(related.map(e=>[e.requestId,e]))
     const pending = data.bridge?.pending?.filter(e=>e.to===bot.id) ?? [...latest.values()].filter(e=>e.source)
     const active = pending.filter(e=>(e.source==='signal'||e.source==='inbox') && (e.status==='started' || e.status==='progress'))
-    const dispatch = active.at(-1) ?? related.at(-1) ?? pending.at(-1)
+    const waiting = pending.filter(e=>e.source==='inbox' && e.status==='waiting').at(-1)
+    const dispatch = active.at(-1) ?? waiting ?? related.at(-1) ?? pending.at(-1)
     const manual = map?.flows.find(f=>f.to===bot.id)
     const flow = dispatch ? {
       from: dispatch.status==='replied'?dispatch.to:dispatch.from,
@@ -70,12 +100,13 @@ export function board(data: Snapshot, mapping: Mapping | null, now: number, open
     } : manual
     const source = data.bots?.find(b => b.id === flow?.from)
     const started = related.find(e=>e.requestId===dispatch?.requestId && e.status==='started')
+    // 다른 채팅이나 위임 실행은 매핑된 세션의 착수 근거로 쓰지 않는다.
     const sdkActive = source && !source.paused && !bot.paused &&
-      sessionFor(source.id)?.state==='working' && state==='working'
+      sessionFor(source.id)?.state==='working' && session?.state==='working'
     const since = Math.max(openedAt,data.workerSince??0)
     // 원장에서 검증한 명시적 배정은 SDK 관측이나 활동 기록과 별개로 종결 신호까지 유지한다.
     const assignment = active.length>0
-    const checked = sdkActive && session && started && session.since<=started.at &&
+    const checked = dispatch?.source!=='inbox' && sdkActive && session && started && session.since<=started.at &&
       started.at>=since && now-started.at<60000
     const returns = [...latest.values()].filter(e=>e.status==='replied' && e.at>=since &&
       now>=e.at && now-e.at<12000 && (e.source==='inbox' || e.source==='signal' || (checked && e.requestId===dispatch?.requestId)))
@@ -95,7 +126,7 @@ export function board(data: Snapshot, mapping: Mapping | null, now: number, open
     const team = (bot.folder ?? saved?.team ?? binding?.team) || '미분류'
     const position = saved ? data.preferences!.teams.indexOf(saved) : Number.MAX_SAFE_INTEGER
     const teamSource = bot.folder?'Orca 폴더':saved?'저장한 팀':binding?'패널 매핑':'폴더 미확인'
-    return { ...bot, team, position, teamSource, state, automatic, dispatch, source, flow, moving, assignment, connections, activeCount:active.length, pulse }
+    return { ...bot, modelRows:modelRows(bot,state==='working'), team, position, teamSource, state, automatic, dispatch, source, flow, moving, assignment, connections, activeCount:active.length, pulse }
   }).sort((a,b) => a.team.localeCompare(b.team,'ko',{numeric:true}) ||
     a.position-b.position || a.name.localeCompare(b.name,'ko',{numeric:true}) || a.id.localeCompare(b.id))
 }

@@ -7,15 +7,32 @@ export function modelId(value) {
     !/^(default|auto|codex|claude|unknown)$/i.test(value) && redact(value)===value ? value : undefined
 }
 
+const efforts = new Set(['none','minimal','low','medium','high','xhigh','max','ultra','persistent'])
+
+// 한 출처의 명시값만 반환한다. 기본값과 에이전트명으로 빈 필드를 보충하지 않는다.
+export function modelSettings(row) {
+  const model = modelId(row?.model)
+  const effort = row?.effort ?? row?.reasoningEffort
+  const settings = {}
+  if (model) settings.model = model
+  if (efforts.has(effort)) settings.effort = effort
+  if (settings.model || settings.effort) return settings
+}
+
 export function roster(data) {
   const rows = data?.result?.bots
   if (data?.ok !== true || !Array.isArray(rows)) throw Error()
   const seen = new Set()
-  return rows.map(({ id, name, paused, chats, model }) => {
+  return rows.map(row => {
+    const { id, name, paused, chats } = row
     if (typeof id !== 'string' || !/^[\w:-]{1,128}$/.test(id) || seen.has(id) ||
         typeof name !== 'string' || !name.trim() || typeof paused !== 'boolean') throw Error()
     seen.add(id)
-    return { id, name: name.slice(0, 100), paused, ...(modelId(model)?{configuredModel:model}:{}), ...(chats?.home === true ? {home:true} : {}) }
+    const settings = modelSettings(row)
+    return { id, name: name.slice(0, 100), paused,
+      ...(settings?.model ? {configuredModel:settings.model} : {}),
+      ...(settings?.effort ? {configuredEffort:settings.effort} : {}),
+      ...(chats?.home === true ? {home:true} : {}) }
   })
 }
 

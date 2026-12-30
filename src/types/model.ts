@@ -1,4 +1,13 @@
-export type Bot = { id: string, name: string, paused: boolean, home?: boolean, folder?: string, configuredModel?:string, runningModel?:string, chatState?:Session["state"], messages?:{kind:string,at:number,text:string}[] }
+export type ModelSettings = { model?:string, effort?:string }
+export type LiveRun = {
+  kind:'chat'|'worker', id:string, home?:boolean
+  runtime?:ModelSettings, configured?:ModelSettings
+}
+export type Bot = {
+  id:string, name:string, paused:boolean, home?:boolean, folder?:string
+  configuredModel?:string, configuredEffort?:string, runningModel?:string, runningEffort?:string
+  chatState?:Session["state"], liveRuns?:LiveRun[], messages?:{kind:string,at:number,text:string}[]
+}
 export type Dispatch = {
   source?: 'receipt' | 'signal' | 'inbox'
   from: string, to: string, requestId: string, at: number,

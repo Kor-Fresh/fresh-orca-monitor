@@ -23,7 +23,7 @@ document.body.innerHTML = `
 <main><section><div class="tools"><h2>팀 조직도</h2>
 <input type="search" aria-label="검색" placeholder="팀 · 봇 이름 · ID 검색"><small id="count"></small>
 <button id="add">＋ 팀 추가</button><button id="fold">모두 접기</button></div>
-<p id="notice" role="status"></p><div id="tree"></div><footer>상태는 홈 채팅과 SDK 기준입니다. 업무 회신은 공식 메일 기준이며 미리보기 시각은 채팅의 마지막 활동입니다.</footer>
+<p id="notice" role="status"></p><div id="tree"></div><footer>실행 중인 채팅·위임 작업과 SDK 세션을 봇별로 한 번씩 집계합니다. 업무 회신은 공식 메일 기준이며 미리보기 시각은 채팅의 마지막 활동입니다.</footer>
 </section><aside><h2>활동 기록</h2><div id="log"></div></aside></main>
 <dialog id="options"><form><h2 id="caption"></h2>
 <label id="choose"><input type="checkbox" id="chief"> 총괄로 지정</label>
@@ -32,7 +32,10 @@ document.body.innerHTML = `
 <div class="row"><button type="button" id="cancel">닫기</button><button id="save">저장</button></div>
 <small id="problem" role="alert"></small></form></dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle">
-<div class="row"><h2 id="settingsTitle">Bot Monitor 설정</h2><button id="closeSettings">닫기</button></div>
+<div class="row"><h2 id="settingsTitle">Bot Monitor 설정</h2>
+<button id="closeSettings" type="button" aria-label="닫기" title="닫기">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4L14 14M14 4L4 14"/></svg>
+</button></div>
 <label for="themeMode">화면 테마</label>
 <select id="themeMode"><option value="auto">자동 (시스템)</option><option value="light">Light</option><option value="dark" selected>Dark (기본)</option></select>
 <small id="themeNotice" role="status"></small>
@@ -181,6 +184,9 @@ function record(cards: Card[]) {
 }
 
 function card(c: Card, leader=false) {
+  const values = new Set(c.modelRows.map(row=>row.value))
+  const details = c.modelRows.map(row=>row.source+' · '+row.value).join('\n') || '미확인'
+  const modelLabel = escapeText(details).replaceAll('"','&quot;')
   const expanded = !data.preferences?.collapsed?.includes(c.id)
   const at = c.dispatch ? new Date(c.dispatch.at).toTimeString().slice(0,8) : ''
   const label = c.dispatch?.status==='replied' ? '회신 '+at : describe(c)
@@ -190,7 +196,7 @@ function card(c: Card, leader=false) {
     <span class="badge">${labels[c.state]}</span></div>
     ${leader?'<small>'+(data.preferences?.leader===c.id?'총괄':'총괄 후보')+' · '+escapeText(c.team)+'</small>':''}
     <small>${c.moving?'<b>'+label+'</b>':label}</small>
-    <div class="model">${escapeText(c.state==='working' && c.runningModel?"실행 모델 · "+c.runningModel:c.configuredModel?"설정 모델 · "+c.configuredModel:"모델 미확인")}</div>
+    <div class="model" role="group" title="${modelLabel}" aria-label="${modelLabel}"><span>${escapeText(c.modelRows[0]?.value ?? '미확인')}</span>${values.size>1?`<span> +${values.size-1}</span>`:''}</div>
     <button class="toggle" type="button" aria-controls="messages-${c.id}" aria-expanded="${expanded}" aria-label="${escapeText(c.name).replaceAll('"','&quot;')} 메시지 ${expanded?'접기':'펼치기'}">메시지 ${expanded?'접기 ▴':'펼치기 ▾'}</button>
     <div class="messages" id="messages-${c.id}" ${expanded?'':'hidden'} tabindex="0" role="region" aria-label="${escapeText(c.name).replaceAll('"','&quot;')} 최근 업무 메시지">${c.messages?.map(m=>
       "<p><small>"+escapeText(m.kind.replace("최근 답변","미리보기"))+" · "+new Date(m.at).toLocaleString("ko-KR")+"</small>"+escapeText(m.text)+"</p>"
@@ -227,9 +233,14 @@ function draw() {
     filter = b.className === filter ? 'all' : b.className
     draw()
   })
-  const visible = cards.filter(c => (filter === 'all' || filter === c.state) &&
+  const matches = cards.filter(c => (filter === 'all' || filter === c.state) &&
     [c.team,c.name,c.id].some(s => s.toLowerCase().includes(query)))
-  get('count').textContent = visible.length+' / '+cards.length
+  // 실행을 마친 지시자도 진행 중인 배정의 출발점으로만 표시한다.
+  const senders = new Set(filter==='working' ? matches.flatMap(c=>c.assignment
+    ? c.connections.filter(link=>link.moving).map(link=>link.from) : []) : [])
+  const visible = senders.size ? cards.filter(c=>matches.includes(c) || senders.has(c.id)) : matches
+  const extra = visible.length-matches.length
+  get('count').textContent = matches.length+' / '+cards.length+(extra?' · 지시자 '+extra+'명 별도 표시':'')
   const {leader,candidate} = leaderOf(cards,data.preferences?.leader)
   const head = leader ?? candidate
   const rest = visible.filter(c=>c!==head)
@@ -237,7 +248,7 @@ function draw() {
     .filter(t=>!(query || filter!=='all') || rest.some(c=>c.team===t))
     .sort((a,b)=>Number(a==='미분류')-Number(b==='미분류'))
   const tree = get('tree')
-  const top = head && (visible.includes(head) || rest.some(c=>c.source?.id===head.id)) ? card(head,true) : ''
+  const top = head && (visible.includes(head) || (filter==='all' && rest.some(c=>c.source?.id===head.id))) ? card(head,true) : ''
   const focused = tree.querySelector<HTMLElement>('.toggle:focus,.messages:focus')
   const botId = focused?.parentElement?.dataset.bot
   tree.querySelectorAll<HTMLElement>('.messages').forEach(el=>{
@@ -282,25 +293,70 @@ function clearBoard() {
   rendered = ''
 }
 
-async function refresh() {
-  if (typeof orca === 'undefined') return
-  const request = ++generation
-  const snapshot = await orca.plugin.request('monitor.snapshot').catch(empty)
-  if (request !== generation) return
+const listFailure = '명단 조회 실패 · 마지막 배정 유지'
+function applySnapshot(snapshot:Snapshot) {
   if (snapshot.workspaceId !== lastWorkspace) {
     clearBoard()
+    data = empty()
     lastWorkspace = snapshot.workspaceId
   }
   if (!snapshot.bots && data.bots) {
     data.sessions = null
     data.at = 0
-    get('notice').textContent = '명단 조회 실패 · 마지막 배정 유지'
+    get('notice').textContent = listFailure
   } else {
+    if (get('notice').textContent===listFailure) get('notice').textContent = ''
     if (!snapshot.preferences && data.preferences) snapshot.preferences = data.preferences
     data = snapshot
   }
   get('sessions').textContent = JSON.stringify({workspaceId:data.workspaceId,sessions:data.sessions}, null,2)
   draw()
+}
+
+let reading = false
+let pending = false
+let suspended = false
+let session = 0
+let timer = 0
+let readUpdates = false
+let workspace: string | undefined
+async function refresh() {
+  if (typeof orca==='undefined' || suspended) return
+  if (reading) {
+    pending = true
+    return
+  }
+  clearTimeout(timer)
+  timer = 0
+  reading = true
+  const current = session
+  const revision = generation
+  const plugin = orca.plugin
+  try {
+    if (readUpdates) {
+      readUpdates = false
+      void updates('read')
+    }
+    let snapshot: Snapshot
+    try {
+      snapshot = await plugin.request('monitor.snapshot')
+    } catch {
+      snapshot = {...empty(),workspaceId:lastWorkspace}
+    }
+    if (current!==session || revision!==generation || typeof orca==='undefined' || orca.plugin!==plugin) return
+    if (workspace!==undefined && snapshot.workspaceId!==workspace) return
+    if (snapshot.workerSince && data.workerSince && snapshot.workerSince<data.workerSince) return
+    applySnapshot(snapshot)
+  } finally {
+    // 이전 패널의 응답이 복귀 후 시작한 조회를 해제하지 않도록 한다.
+    if (current===session) {
+      reading = false
+      if (pending) {
+        pending = false
+        void refresh()
+      }
+    }
+  }
 }
 
 get('template').onclick = () => {
@@ -319,14 +375,46 @@ get('apply').onclick = () => {
 }
 get('refresh').onclick = refresh
 search.oninput = draw
-let timer = 0
 if (typeof orca !== 'undefined') {
-  orca.plugin.on('monitor.invalidate', () => {
-    clearTimeout(timer)
-    timer = window.setTimeout(()=>{ refresh(); updates('read') },180)
+  orca.on?.('workspace.changed',({context})=>{
+    const next = context?.workspaceId ?? ''
+    const previousWorkspace = workspace ?? lastWorkspace
+    workspace = next
+    if (suspended || !previousWorkspace || next===previousWorkspace) return
+    generation++
+    applySnapshot({...empty(),workspaceId:next})
+    refresh()
   })
+  orca.plugin.on('monitor.invalidate', () => {
+    if (suspended) return
+    readUpdates = settingsDialog.open
+    if (reading) pending = true
+    else if (!timer) timer = window.setTimeout(refresh,180)
+  })
+  window.addEventListener('pagehide',()=>{
+    suspended = true
+    session++
+    updateRequest++
+    clearTimeout(timer)
+    timer = 0
+    reading = pending = false
+  })
+  window.addEventListener('pageshow',()=>{
+    if (!suspended) return
+    suspended = false
+    if (workspace!==undefined && workspace!==lastWorkspace) applySnapshot({...empty(),workspaceId:workspace})
+    refresh()
+  })
+  const resume = () => {
+    if (!document.hidden && !reading) refresh()
+  }
+  window.addEventListener('focus',resume)
+  document.addEventListener('visibilitychange',resume)
   refresh()
-  setInterval(refresh,5000)
+  // 주기 호출은 건너뛰고 변경 알림과 수동 요청만 후속 한 번으로 합친다.
+  setInterval(()=>{
+    if (!reading) refresh()
+  },5000)
 }
 setInterval(() => {
   get('clock').textContent = String(Date.now())
@@ -335,8 +423,12 @@ setInterval(() => {
 draw()
 
 async function persist(change:PreferenceChange) {
-  if (typeof orca==='undefined') return
-  const prefs = await orca.plugin.request('monitor.configure',change)
+  if (typeof orca==='undefined' || suspended) return
+  const current = session
+  const owner = lastWorkspace
+  const plugin = orca.plugin
+  const prefs = await plugin.request('monitor.configure',change)
+  if (current!==session || owner!==lastWorkspace || typeof orca==='undefined' || orca.plugin!==plugin) return
   generation++
   data.preferences = prefs
   get('notice').textContent = '이 기기에 저장했습니다.'

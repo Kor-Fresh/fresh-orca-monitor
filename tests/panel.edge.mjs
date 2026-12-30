@@ -10,7 +10,44 @@ const js=['store/board','components/theme','components/routes','views/panel'].ma
   stripTypeScriptTypes(readFileSync('src/'+name+'.ts','utf8'))
     .replace(/^import .*$/gm,'').replace(/^export /gm,'')).join('\n')
 
-async function verify(){
+function verifyAssignments(){
+  const checks=[]
+  const at=Date.now()
+  const bots=['lead','target','other'].map(id=>({id,name:id,paused:false,chatState:id==='target'?'working':'done'}))
+  const order={from:'lead',to:'target',status:'started',source:'inbox',requestId:'msg_test',at}
+  data={bots,at,sessions:null,workspaceId:'w',preferences:{groups:[],teams:[],leader:'lead'},
+    bridge:{homes:[],events:[order],pending:[order]}}
+  const check=(name,expected,count)=>{
+    frame(performance.now())
+    const ids=[...document.querySelectorAll('#tree article')].map(el=>el.dataset.bot).sort()
+    const dots=document.querySelectorAll('#tree svg circle').length
+    const paths=document.querySelectorAll('#tree svg path').length
+    const working=document.querySelector('#totals .working strong').textContent
+    const ok=ids.join()===expected && dots===count && paths===count && working==='1'
+    checks.push({name,ok,ids,dots,paths,working})
+  }
+  draw()
+  check('필터 전 단일 배정선','lead,other,target',1)
+  const toggle=()=>get('totals').querySelector('.working').click()
+  toggle()
+  check('실행 중 필터에서 종료된 지시자와 진행선 유지','lead,target',1)
+  toggle()
+  check('필터 해제 시 중복 없이 복원','lead,other,target',1)
+  toggle()
+  data.bridge.events=[]
+  data.bridge.pending=[]
+  draw()
+  check('배정 없는 실행은 지시자와 선 제외','target',0)
+  return checks
+}
+
+async function verify(assignmentsOnly){
+  const assignments=verifyAssignments()
+  if(assignmentsOnly){
+    document.body.textContent=JSON.stringify(assignments)
+    return
+  }
+  filter='all'
   if(!document.hasFocus()) await new Promise(resolve=>{
     window.addEventListener('focus',resolve,{once:true})
     setTimeout(resolve,1000)
@@ -19,9 +56,37 @@ async function verify(){
     document.body.textContent=JSON.stringify([{name:'검사 전 문서 포커스 없음',ok:false}])
     return
   }
-  const checks=[]
+  const checks=assignments
   const check=(name,ok,value)=>checks.push({name,ok,value})
   const at=Date.now()
+  const settings={model:'gpt-6.3-astra',effort:'medium'}
+  const liveRuns=['one','two'].map(id=>({kind:'worker',id,configured:settings}))
+  data={bots:[{id:'lead',name:'lead',paused:false,liveRuns}],at,sessions:null,workspaceId:'w',preferences:{groups:[],teams:[],leader:'lead'}}
+  draw()
+  const model=()=>document.querySelector('#tree .model')
+  const expectedModel='GPT-6.3-Astra · 중간'
+  check('동일 워커 두 개와 빈 봇을 한 줄로 요약',model().textContent===expectedModel,model().textContent)
+  check('출처는 툴팁과 접근성 이름에 유지',model().title.includes('위임 워커 설정') &&
+    model().title==='위임 워커 설정 · '+expectedModel && model().getAttribute('aria-label')===model().title,model().title)
+  liveRuns.push({kind:'worker',id:'three',runtime:settings})
+  draw()
+  check('같은 값의 실행과 설정 출처 보존',model().textContent===expectedModel &&
+    model().title.includes('위임 워커 실행') && model().title.includes('위임 워커 설정'),model().title)
+  liveRuns.push({kind:'chat',id:'home',home:true,runtime:{model:'x'.repeat(96),effort:'high'}})
+  draw()
+  const line=model()
+  line.style.width='130px'
+  check('좁은 카드에서 긴 실행명과 고유값 수 한 줄 유지',line.textContent==='x'.repeat(96)+' · 높음 +1' &&
+    line.scrollWidth<=line.clientWidth && line.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(line).lineHeight)) &&
+    line.lastElementChild?.getBoundingClientRect().right<=line.getBoundingClientRect().right &&
+    line.title.includes('홈 채팅 실행') && line.title.includes(expectedModel),line.textContent)
+  liveRuns.push({kind:'worker',id:'four',runtime:{effort:'low'},configured:{model:'unused'}})
+  draw()
+  check('부분값은 다른 출처와 합치지 않고 한 번 집계',model().textContent.endsWith(' +2') &&
+    model().title.includes('위임 워커 실행 · 낮음') && !model().title.includes('unused'),model().title)
+  data.at-=13000
+  draw()
+  check('만료된 실행은 한 번만 미확인 표시',model().textContent==='미확인',model().textContent)
   const bots=['a','b','c'].map(id=>({id,name:id,paused:false,
     messages:[{kind:'홈 채팅 최근 답변',at,text:'가'.repeat(1800)}]}))
   const events=['b','c','c'].map((to,i)=>({from:'a',to,requestId:'msg_'+i,status:'started',source:'inbox',at}))
@@ -77,16 +142,95 @@ async function verify(){
   document.body.textContent=JSON.stringify(checks)
 }
 
-const root=mkdtempSync(join(tmpdir(),'monitor-edge-'))
-try {
+// 실제 타이머를 Edge 가상 시간으로 실행하고 응답 순서만 검사에서 제어한다.
+function mockBridge(){
+  const requests=[]
+  return {requests,plugin:{
+    on(key,fn){if(key==='monitor.invalidate') this.invalidate=fn},
+    request(key){
+      if(key==='monitor.configure') return Promise.resolve({groups:[],teams:[],leader:'lead',collapsed:['lead']})
+      if(key!=='monitor.snapshot') throw Error(key)
+      return new Promise((resolve,reject)=>requests.push({resolve,reject,at:Date.now()}))
+    }
+  }}
+}
+
+async function verifyRefresh(){
+  const checks=[]
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+  const requests=orca.requests
+  const card=()=>document.querySelector('#tree article.leader')
+  const check=(name,ok)=>checks.push({name,ok,count:requests.length,state:card()?.className,model:card()?.querySelector('.model').textContent})
+  const answer=async (request,active)=>{
+    const liveRuns=active?['a','b'].map(id=>({kind:'worker',id,runtime:{model:'gpt-6.3-astra',effort:'medium'}})):[]
+    request.resolve({at:request.at,workspaceId:'w',sessions:null,preferences:{groups:[],teams:[],leader:'lead'},
+      bots:[{id:'lead',name:'총괄',paused:false,chatState:'done',liveRuns}]})
+    await wait(10)
+  }
+  const working=()=>{
+    const model=card()?.querySelector('.model')
+    if(!model || model.childElementCount!==1) return false
+    const range=document.createRange()
+    range.selectNodeContents(model.firstElementChild)
+    const lines=new Set([...range.getClientRects()].map(rect=>rect.top))
+    return card().classList.contains('working') && model.textContent==='GPT-6.3-Astra · 중간' &&
+      lines.size===1 && model.offsetHeight>0 && model.scrollWidth<=model.clientWidth &&
+      model.firstElementChild.scrollWidth<=model.firstElementChild.clientWidth
+  }
+  const done=()=>!!card()?.classList.contains('done') && card().querySelector('.model').textContent==='미확인'
+  try {
+    await wait(6100)
+    await answer(requests[0],true)
+    check('5초 주기를 넘긴 응답 반영과 동일 워커 한 줄 표시',requests.length===1 && working())
+    get('refresh').click()
+    const pending=requests.at(-1)
+    for(let i=0;i<3;i++){orca.plugin.invalidate();await wait(250)}
+    check('진행 중 연속 알림의 중복 요청 방지',requests.length===2)
+    await answer(pending,false)
+    check('종료 반영 후 한 번만 재조회',done() && requests.length===3)
+    requests.at(-1).reject(Error('조회 실패'))
+    await wait(20)
+    check('조회 실패 시 상태 미확인 처리',!!card()?.classList.contains('unknown'))
+    window.dispatchEvent(new Event('focus'))
+    await wait(250)
+    await answer(requests.at(-1),true)
+    check('포커스 복귀로 오류 복구',requests.length===4 && working() && !get('notice').textContent)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await wait(250)
+    const old=requests.at(-1)
+    check('표시 복귀 시 갱신',requests.length===5)
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pageshow'))
+    await wait(250)
+    await answer(requests.at(-1),false)
+    await answer(old,true)
+    check('페이지 복귀 후 이탈 전 응답 무시',requests.length===6 && done())
+    get('refresh').click()
+    const stale=requests.at(-1)
+    await persist({id:'lead',collapsed:true})
+    await answer(stale,true)
+    check('저장 전 응답이 설정과 종료 상태를 덮어쓰지 않음',requests.length===7 && done() && data.preferences.collapsed?.includes('lead'))
+  }catch(error){checks.push({name:String(error),ok:false})}
+  document.body.textContent=JSON.stringify(checks)
+}
+
+function runPanel(root,refreshOnly){
   const file=join(root,'panel.html')
   writeFileSync(file,'<!doctype html><meta charset="utf-8"><body><script type="module">let frame; const requestAnimationFrame=fn=>{frame=fn;return 1};\n'+
-    js+'\nawait ('+verify+')()</script>')
+    (refreshOnly?'window.orca=('+mockBridge+')();\n'+js+'\nawait ('+verifyRefresh+')()':
+      js+'\n'+verifyAssignments+'\nawait ('+verify+')('+process.argv.includes('--assignments-only')+')')+'</script>')
   const edge=join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe')
   const dom=execFileSync(edge,['--headless','--no-first-run','--disable-background-networking',
-    '--user-data-dir='+join(root,'profile'),'--virtual-time-budget=1500','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,windowsHide:true})
+    '--user-data-dir='+join(root,'profile'),'--virtual-time-budget='+(refreshOnly?9000:1500),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,windowsHide:true})
   const results=JSON.parse(dom.match(/<body>(\[.*?\])<\/body>/s)?.[1]??'null')
   if(!results?.length) throw Error('패널 검사 결과 없음')
+  return results
+}
+
+const root=mkdtempSync(join(tmpdir(),'monitor-edge-'))
+try {
+  const modes=process.argv.includes('--refresh-only')?[true]:process.argv.includes('--assignments-only')?[false]:[false,true]
+  const results=modes.flatMap(refreshOnly=>runPanel(root,refreshOnly))
   console.log(JSON.stringify(results))
   if(results.some(r=>!r.ok)) process.exitCode=1
 } finally {

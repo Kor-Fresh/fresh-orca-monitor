@@ -7,7 +7,9 @@ body{inline-size:100%;contain:inline-size;overflow-wrap:anywhere;font-variant-nu
 .messages{margin-top:7px;height:132px;overflow:auto;white-space:pre-wrap;line-height:1.55;background:light-dark(#f0f5fb,#0d1624);border-radius:7px;padding:8px;cursor:auto;user-select:text}
 .messages small{display:block;color:light-dark(#365e87,#99bce8);margin-bottom:4px;font-size:11px}
 .messages p+p{border-top:1px solid var(--border);margin-top:9px;padding-top:9px}
-.model{font-size:13px;font-weight:600;color:light-dark(#244d7c,#bdd8ff);min-height:39px;margin-top:5px}
+.model{display:flex;white-space:pre;font-size:13px;font-weight:600;color:light-dark(#244d7c,#bdd8ff);margin-top:5px}
+.model>span:first-child{overflow:hidden;text-overflow:ellipsis}
+.model>span+span{flex:none}
 #tree article .row b{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tree article>small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tree .row{flex-wrap:nowrap}
@@ -86,5 +88,6 @@ aside h2{border-bottom:1px solid var(--border)}
 #releaseInfo{font:12px/1.5 Consolas,monospace}
 #checkUpdate,#selectCommand{margin-top:8px}
 #settingsDialog :disabled{cursor:not-allowed;opacity:.65}
-@media(max-width:360px){#settingsDialog .row{display:grid}#settingsDialog button{width:100%}}
+#closeSettings{display:grid;place-items:center;width:34px;height:34px;padding:0}
+@media(max-width:360px){#settingsDialog button:not(#closeSettings){width:100%}}
 `
